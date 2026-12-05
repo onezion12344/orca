@@ -9,7 +9,7 @@ import type {
   StructuredAgentSessionAdapter
 } from '../../native-chat/agent-session-wire/providers/structured-agent-session-adapter'
 import * as controlActions from './turns/claude-structured-control-actions'
-import { claudeHeldSends, claudeHoldsDispatch } from './turns/claude-command-lifecycle'
+import * as claudeLifecycle from './turns/claude-command-lifecycle'
 import * as acquisitionRelease from './lifecycle/claude-structured-acquisition-release'
 import { acquireClaudeSession } from './lifecycle/claude-structured-session-acquisition'
 import { supportsClaudeStructuredLocation } from './launch/claude-structured-location-support'
@@ -201,7 +201,7 @@ export class ClaudeStructuredSessionAdapter implements StructuredAgentSessionAda
   manageMcp: NonNullable<StructuredAgentSessionAdapter['manageMcp']> = (record, operation) =>
     manageClaudeMcp(this.sessions, record.sessionId, operation)
   readonly atRestCommands: ClaudeStructuredSessionAdapterDeps['atRestCommands']
-  holdsDispatch = (sessionId: string): boolean => claudeHoldsDispatch(this.sessions.get(sessionId))
+  holdsDispatch = (id: string) => claudeLifecycle.claudeHoldsDispatch(this.sessions.get(id))
   requiresModelTransitionRestart = claudeOptions.claudeModelTransitionRestart(this.sessions)
   permissionModeRequiresAcquisition = keptPermission.requiresAcquisition(this.sessions)
   keptLaunchOutgrown = keptPermission.launchOutgrown(this.sessions)
@@ -211,9 +211,12 @@ export class ClaudeStructuredSessionAdapter implements StructuredAgentSessionAda
   liveTurnId = (id: string) => this.sessions.get(id)?.translator?.currentTurnId
   heldSends = (sessionId: string): ReadonlySet<string> | undefined => {
     const session = this.sessions.get(sessionId) ?? this.exits.get(sessionId)?.session
-    const held = session && claudeHeldSends(session)
+    const held = session && claudeLifecycle.claudeHeldSends(session)
     return held ?? (this.settledExitErrors.has(sessionId) ? new Set() : undefined)
   }
+  unstartedSends = (id: string) => claudeLifecycle.claudeUnstartedSendStates(this.sessions.get(id))
+  abandonUnstartedSends = (id: string, ids: readonly string[], resume: boolean) =>
+    claudeLifecycle.settleClaudeUnstarted(this.sessions.get(id), id, ids, resume, this.deps)
   holdsLiveProviderProcess = (sessionId: string, acquisitionGeneration: string): boolean => {
     const session = this.sessions.get(sessionId)
     return (

@@ -11,7 +11,7 @@ import type { CodexAccountUsageRead } from '../../../rate-limits/providers/codex
 import type { ClaudeAccountRecipe } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-acquired-account'
 import type { StructuredAgentSessionAdmitFreshInput } from '../delivery/structured-agent-session-input-admission'
 import type { AiVaultConversationCopy } from '../../../../shared/ai-vault/resume/ai-vault-resume-preparation'
-import type { StructuredAgentSessionAdapterControls } from './structured-agent-session-adapter-account'
+import type { StructuredAgentSessionAdapterBase as AdapterControls } from './structured-agent-session-unstarted-sends'
 import type {
   AgentSessionRewindFork,
   AgentSessionRewindSupport
@@ -186,8 +186,6 @@ export type StructuredAgentSessionSetOptionInput = {
   /** Stop/close/quit aborts cannot wait for hung option writes; self-bounded adapters may ignore the signal. */
   signal?: AbortSignal
 }
-
-type AdapterControls = StructuredAgentSessionAdapterControls
 
 export type StructuredAgentSessionAdapter = AdapterControls & {
   readAccountUsage?(record: AgentSessionRecord, signal: AbortSignal): Promise<CodexAccountUsageRead>
