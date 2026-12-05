@@ -18,23 +18,22 @@ export const BOT_CREATE_METHOD = defineMethod({
   permission: 'workspace',
   params: BotCreate,
   handler: async (
-    {
-      handOff,
-      takingOver,
-      fromOffer,
-      fromShare,
-      fromTemplate,
-      callerSessionId,
-      under,
-      ...params
-    },
+    { handOff, takingOver, fromOffer, fromShare, fromTemplate, ...params },
     context
   ) => {
     const { runtime } = context
+    const { callerSessionId, under, ...createParams } = params
     runtime.bots.assertEnabled()
     let bot
     if (callerSessionId !== undefined) {
-      if (fromShare || fromOffer || fromTemplate || handOff || takingOver || params.importFrom) {
+      if (
+        fromShare ||
+        fromOffer ||
+        fromTemplate ||
+        handOff ||
+        takingOver ||
+        createParams.importFrom
+      ) {
         throw new InvalidArgumentError(
           'A bot creates a bot from a name and purpose only; cards, templates, shared bots, imports and handed workspaces are your owner’s.'
         )
@@ -48,13 +47,13 @@ export const BOT_CREATE_METHOD = defineMethod({
       const scope = botDirectCreateCheck(
         runtime.bots.list(),
         callerBot.id,
-        { botCreatePolicy: runtime.bots.botCreatePolicy() },
+        runtime.requireStore().getSettings(),
         under
       )
       if (!scope.ok) {
         throw new InvalidArgumentError(scope.refusal)
       }
-      bot = await runtime.bots.create({ ...params, parentBotId: scope.parent.id })
+      bot = await runtime.bots.create({ ...createParams, parentBotId: scope.parent.id })
       try {
         await recordBotCreation({
           ts: Date.now(),
@@ -83,17 +82,17 @@ export const BOT_CREATE_METHOD = defineMethod({
         'A bot can’t create a bot. Propose one with `orca bot create --offer`; your owner creates it from the card.'
       )
       if (fromShare) {
-        bot = await createBotFromShare(botShareCreateDeps(runtime), { ...params, fromShare })
+        bot = await createBotFromShare(botShareCreateDeps(runtime), { ...createParams, fromShare })
       } else if (fromOffer) {
         if (!runtime.bots.list().some((entry) => entry.id === fromOffer.botId)) {
           throw new InvalidArgumentError('The bot that proposed this bot is gone.')
         }
         // A template offer is still made once per card, its package installed in that same step.
         const template = fromTemplate
-          ? botTemplateCreation(botShareCreateDeps(runtime), { ...params, fromTemplate })
+          ? botTemplateCreation(botShareCreateDeps(runtime), { ...createParams, fromTemplate })
           : null
         const made = await runtime.bots.createFromOffer(
-          { ...(template?.params ?? params), fromOffer },
+          { ...(template?.params ?? createParams), fromOffer },
           template?.origin,
           template?.finish
         )
@@ -107,9 +106,12 @@ export const BOT_CREATE_METHOD = defineMethod({
         }
         bot = made.bot!
       } else if (fromTemplate) {
-        bot = await createBotFromTemplate(botShareCreateDeps(runtime), { ...params, fromTemplate })
+        bot = await createBotFromTemplate(botShareCreateDeps(runtime), {
+          ...createParams,
+          fromTemplate
+        })
       } else {
-        bot = await runtime.bots.create(params)
+        bot = await runtime.bots.create(createParams)
       }
     }
     // Made in Hand to bot: its first turn is the hand-over, once the workspace is under its home.

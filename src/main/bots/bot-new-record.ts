@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { randomMascotAvatar } from '../../shared/bot-avatar'
 import type { Bot } from '../../shared/bot-types'
+import { botParentChain } from '../../shared/bots/bot-create-policy'
 import type { BotImportedFrom } from '../../shared/bots/bot-import'
 import { LOCAL_EXECUTION_HOST_ID } from '../../shared/execution-host/execution-host'
 import type { BotCreateParams } from '../../shared/rpc-contract/bots-params'
@@ -17,8 +18,12 @@ function importedFrom({
 export function newBotRecord(
   input: BotCreateParams,
   now: number,
-  parentChain?: readonly string[]
+  bots: readonly Pick<Bot, 'id' | 'name' | 'parentBotId'>[]
 ): Omit<Bot, 'folder' | 'folderWorkspaceId'> {
+  const parentChain = input.parentBotId ? botParentChain(bots, input.parentBotId) : null
+  if (input.parentBotId && !parentChain) {
+    throw new Error('bot_parent_not_found')
+  }
   return {
     id: randomUUID(),
     name: input.name,
@@ -37,7 +42,7 @@ export function newBotRecord(
     firstRun: true,
     ...(input.importFrom ? { importedFrom: importedFrom(input.importFrom) } : {}),
     ...(input.parentBotId ? { parentBotId: input.parentBotId } : {}),
-    ...(parentChain ? { parentChain: [...parentChain] } : {}),
+    ...(parentChain ? { parentChain: parentChain.map((bot) => bot.id) } : {}),
     linear: null,
     github: null,
     createdAt: now,
