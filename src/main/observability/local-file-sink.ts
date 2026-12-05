@@ -79,8 +79,7 @@ export function createLocalFileSink(opts: LocalFileSinkOptions): LocalFileSink {
   const filePath = opts.filePath
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES
   const maxFiles =
-    opts.maxFiles ??
-    traceMaxFilesFor(process.env.ORCA_TRACE_MAX_FILES, process.constrainedMemory())
+    opts.maxFiles ?? traceMaxFilesFor(process.env.ORCA_TRACE_MAX_FILES, process.constrainedMemory())
   const maxQueuedChars = opts.maxQueuedChars ?? DEFAULT_MAX_QUEUED_CHARS
 
   // Traces contain paths and crash context; restrict access regardless of umask.

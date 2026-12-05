@@ -15,8 +15,10 @@ export type BoundedTtlCacheOptions<K, V> = {
 
 type Entry<V> = { value: V; expiresAt: number }
 
-function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
-  ;(timer as { unref?: () => void }).unref?.()
+function unrefTimer(timer: { unref?: () => void } | number): void {
+  if (typeof timer !== 'number') {
+    timer.unref?.()
+  }
 }
 
 /** BoundedMap plus per-entry expiry: an expired value is never served, and its timer is disarmed on eviction. */
@@ -107,7 +109,7 @@ export class BoundedTtlCache<K, V> {
   }
 
   clear(): void {
-    for (const key of [...this.timers.keys()]) {
+    for (const key of this.timers.keys()) {
       this.disarm(key)
     }
     this.entries.clear()
