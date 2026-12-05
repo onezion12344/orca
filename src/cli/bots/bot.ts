@@ -1,4 +1,4 @@
-import type { Bot } from '../../shared/bot-types'
+import { BOT_NAME_MAX_LENGTH, BotNameSchema, type Bot } from '../../shared/bot-types'
 import {
   BOT_ROSTER_COMMANDS,
   type BotRosterClient,
@@ -9,7 +9,7 @@ import {
 } from '../../shared/bot-roster'
 import type { BotConnectors } from '../../shared/bot-event-sources'
 import type { CommandHandler, HandlerContext } from '../dispatch/dispatch'
-import { getOptionalStringFlag } from '../arguments/flags'
+import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import { printResult } from '../output/command-result-output'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { callerChat } from '../automations/automation-caller-chat'
@@ -82,7 +82,50 @@ export async function findBot(
   }
 }
 
+/** The host answers with bare wire codes; say what they mean for this command. */
+function explainRenameRefusal(error: unknown): unknown {
+  if (!(error instanceof RuntimeClientError)) {
+    return error
+  }
+  if (error.code === 'bot_name_taken' || error.message === 'bot_name_taken') {
+    return new RuntimeClientError('invalid_argument', 'Another bot already has that name.')
+  }
+  if (error.code === 'bot_not_found' || error.message === 'bot_not_found') {
+    return new RuntimeClientError('invalid_argument', 'That bot no longer exists on this host.')
+  }
+  if (error.code === 'method_not_found') {
+    return new RuntimeClientError(
+      'incompatible_runtime',
+      'This Orca host cannot rename bots from the CLI. Update Orca on that host.'
+    )
+  }
+  return error
+}
+
 export const BOT_HANDLERS: Record<string, CommandHandler> = {
+  'bot rename': async ({ flags, client, json }) => {
+    const selector = getRequiredStringFlag(flags, 'bot')
+    const parsed = BotNameSchema.safeParse(getRequiredStringFlag(flags, 'name'))
+    if (!parsed.success) {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        `A bot's name is 1-${BOT_NAME_MAX_LENGTH} characters and has no control characters.`
+      )
+    }
+    const name = parsed.data
+    const bot = await findBot(client, selector)
+    const result = await callBots<{ bot: Bot }>(client, 'bots.update', {
+      botId: bot.id,
+      updates: { name }
+    }).catch((error: unknown) => {
+      throw explainRenameRefusal(error)
+    })
+    printResult(result, json, (value) =>
+      value.bot.name === bot.name
+        ? `"${bot.name}" is already its name.`
+        : `Renamed "${bot.name}" to "${value.bot.name}".`
+    )
+  },
   'bot new-chat': async ({ flags, client, json }) => {
     const selector = getOptionalStringFlag(flags, 'bot')
     const botId = selector ? (await findBot(client, selector)).id : undefined
