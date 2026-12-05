@@ -1,6 +1,10 @@
 import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
 import { normalizeSidebarBotsHeight } from '../../../../../shared/sidebar-bots-height'
 import { DEFAULT_BOT_SIDEBAR_VIEW } from '../../../../../shared/bots/bot-sidebar-view'
+import {
+  DEFAULT_BOT_LIST_LAYOUT,
+  normalizeBotListLayout
+} from '../../../../../shared/bots/bot-list-layout'
 import { normalizeVisibleExecutionHostIds } from '../../../../../shared/execution-host/execution-host'
 import { botChatFoldKey, withBotChatFold } from '../../../../../shared/bots/bot-chat-tree'
 import { BOT_ITEM_ACTIVITY_MARKS_MAX } from '../../../../../shared/bots/bot-item-activity-marks'
@@ -26,6 +30,13 @@ export function createUiBotPreferenceActions(set: UISliceSet, get: UISliceGet): 
       const botsVisibleHostIds = normalizeVisibleExecutionHostIds(ids)
       set({ botsVisibleHostIds })
       window.api.ui.set({ botsVisibleHostIds }).catch(console.error)
+    },
+    botListLayout: DEFAULT_BOT_LIST_LAYOUT,
+    setBotListLayout: (layout) => {
+      // Normalized here too, so a buggy caller cannot save a layout a reload reads differently.
+      const botListLayout = normalizeBotListLayout(layout)
+      set({ botListLayout })
+      window.api.ui.set({ botListLayout }).catch(console.error)
     },
     botChatFolds: {},
     botChatFold: (hostId, botId, chatId) =>

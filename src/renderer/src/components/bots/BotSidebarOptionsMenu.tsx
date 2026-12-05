@@ -1,6 +1,10 @@
-import React from 'react'
-import { GitBranch, Moon, Pause } from 'lucide-react'
-import { DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import React, { useState } from 'react'
+import { Eye, FolderPlus, GitBranch, Moon, Pause } from 'lucide-react'
+import {
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator
+} from '@/components/ui/dropdown-menu'
 import { FilterToggleRow } from '@/components/sidebar/worktree-list/controls/FilterToggleRow'
 import { OptionChoiceSubmenu } from '@/components/sidebar/worktree-list/controls/OptionChoiceSubmenu'
 import { SidebarOptionsPopover } from '@/components/sidebar/worktree-list/controls/SidebarOptionsPopover'
@@ -24,6 +28,8 @@ import {
   countActiveBotSidebarFilters,
   type BotSidebarSortBy
 } from '../../../../shared/bots/bot-sidebar-view'
+import { setBotListShowHidden } from '../../../../shared/bots/bot-list-layout'
+import { BotListGroupsDialog } from './BotListGroupsDialog'
 
 // Take the render's t: React Compiler caches the choices on their inputs, so module translate()
 // here kept the sort menu in the previous language after a switch.
@@ -76,6 +82,9 @@ export function BotSidebarOptionsMenu({
   )
   const view = useAppStore((s) => s.botSidebarView)
   const setView = useAppStore((s) => s.setBotSidebarView)
+  const listLayout = useAppStore((s) => s.botListLayout)
+  const setListLayout = useAppStore((s) => s.setBotListLayout)
+  const [groupsOpen, setGroupsOpen] = useState(false)
   const hostFiltered = useAppStore((s) => s.botsVisibleHostIds !== null)
   const activeFilterCount = countActiveBotSidebarFilters(view) + Number(hostFiltered)
   const title = t('bots.options.title', 'Bot options')
@@ -85,59 +94,74 @@ export function BotSidebarOptionsMenu({
     description: SORT_DESCRIPTIONS[id]?.(t) ?? null
   }))
   return (
-    <SidebarOptionsPopover
-      ariaLabel={
-        activeFilterCount > 0
-          ? t('bots.options.activeFilters', 'Bot options ({{count}} filters active)', {
-              count: activeFilterCount,
-              defaultValue_one: 'Bot options ({{count}} filter active)'
-            })
-          : title
-      }
-      tooltip={title}
-      activeFilterCount={activeFilterCount}
-    >
-      {showHosts ? (
-        <>
-          <SectionHeading section="show" />
-          <BotHostsOptionItem botHostOptions={botHostOptions} />
-          <DropdownMenuSeparator />
-        </>
-      ) : null}
-      <OptionChoiceSubmenu
-        label={t('bots.options.sortBy', 'Sort by')}
-        choices={choices}
-        value={view.sortBy}
-        onChange={(sortBy) => setView({ sortBy })}
-      />
-      <DropdownMenuSeparator />
-      <SectionHeading section="filters" />
-      <FilterToggleRow
-        icon={<Moon className="size-3.5" />}
-        label={t('bots.options.hideSleepingBots', 'Hide sleeping bots')}
-        ariaLabel={t(
-          'bots.options.hideSleepingBotsAria',
-          'Hide bots with nothing running, waiting on you, or unread'
-        )}
-        checked={view.hideSleepingBots}
-        onChange={(hideSleepingBots) => setView({ hideSleepingBots })}
-      />
-      <FilterToggleRow
-        icon={<Pause className="size-3.5" />}
-        label={t('bots.options.hidePaused', 'Hide paused bots')}
-        checked={view.hidePausedBots}
-        onChange={(hidePausedBots) => setView({ hidePausedBots })}
-      />
-      <FilterToggleRow
-        icon={<GitBranch className="size-3.5" />}
-        label={t('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}
-        ariaLabel={t(
-          'bots.options.hideSleepingWorkersAria',
-          "Hide a bot's worker workspaces that have nothing running"
-        )}
-        checked={view.hideSleepingWorkers}
-        onChange={(hideSleepingWorkers) => setView({ hideSleepingWorkers })}
-      />
-    </SidebarOptionsPopover>
+    <>
+      <SidebarOptionsPopover
+        ariaLabel={
+          activeFilterCount > 0
+            ? t('bots.options.activeFilters', 'Bot options ({{count}} filters active)', {
+                count: activeFilterCount,
+                defaultValue_one: 'Bot options ({{count}} filter active)'
+              })
+            : title
+        }
+        tooltip={title}
+        activeFilterCount={activeFilterCount}
+      >
+        {showHosts ? (
+          <>
+            <SectionHeading section="show" />
+            <BotHostsOptionItem botHostOptions={botHostOptions} />
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <OptionChoiceSubmenu
+          label={t('bots.options.sortBy', 'Sort by')}
+          choices={choices}
+          value={view.sortBy}
+          onChange={(sortBy) => setView({ sortBy })}
+        />
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{t('bots.listGroups.title', 'Sidebar groups')}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>
+          <FolderPlus className="size-3.5" />
+          {t('bots.listGroups.manage', 'Manage sidebar groups…')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <SectionHeading section="filters" />
+        <FilterToggleRow
+          icon={<Moon className="size-3.5" />}
+          label={t('bots.options.hideSleepingBots', 'Hide sleeping bots')}
+          ariaLabel={t(
+            'bots.options.hideSleepingBotsAria',
+            'Hide bots with nothing running, waiting on you, or unread'
+          )}
+          checked={view.hideSleepingBots}
+          onChange={(hideSleepingBots) => setView({ hideSleepingBots })}
+        />
+        <FilterToggleRow
+          icon={<Pause className="size-3.5" />}
+          label={t('bots.options.hidePaused', 'Hide paused bots')}
+          checked={view.hidePausedBots}
+          onChange={(hidePausedBots) => setView({ hidePausedBots })}
+        />
+        <FilterToggleRow
+          icon={<GitBranch className="size-3.5" />}
+          label={t('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}
+          ariaLabel={t(
+            'bots.options.hideSleepingWorkersAria',
+            "Hide a bot's worker workspaces that have nothing running"
+          )}
+          checked={view.hideSleepingWorkers}
+          onChange={(hideSleepingWorkers) => setView({ hideSleepingWorkers })}
+        />
+        <FilterToggleRow
+          icon={<Eye className="size-3.5" />}
+          label={t('bots.listGroups.showHidden', 'Show hidden bots')}
+          checked={listLayout.showHidden}
+          onChange={(showHidden) => setListLayout(setBotListShowHidden(listLayout, showHidden))}
+        />
+      </SidebarOptionsPopover>
+      <BotListGroupsDialog open={groupsOpen} onOpenChange={setGroupsOpen} />
+    </>
   )
 }

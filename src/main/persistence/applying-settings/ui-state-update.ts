@@ -15,6 +15,7 @@ import { normalizeStatusBarUsageMode } from '../../../shared/status-bar/status-b
 import { normalizeStatusBarUsageFormat } from '../../../shared/status-bar/status-bar-usage-format'
 import { clampMarkdownTocPanelWidth } from '../../../shared/editor/markdown/markdown-toc-panel-width'
 import { normalizeSidebarBotsHeight } from '../../../shared/sidebar-bots-height'
+import { normalizeBotListLayout } from '../../../shared/bots/bot-list-layout'
 import { clampCombinedDiffFileTreeWidth } from '../../../shared/source-control/diff/combined-diff-file-tree-width'
 import {
   normalizeExecutionHostScope,
@@ -206,6 +207,11 @@ export function updatePersistedUI(
       sanitizedUpdates.botsVisibleHostIds !== undefined
         ? normalizeVisibleExecutionHostIds(sanitizedUpdates.botsVisibleHostIds)
         : normalizeVisibleExecutionHostIds(operations.state.ui?.botsVisibleHostIds),
+    botListLayout: normalizeBotListLayout(
+      sanitizedUpdates.botListLayout !== undefined
+        ? sanitizedUpdates.botListLayout
+        : operations.state.ui?.botListLayout
+    ),
     workspaceHostOrder:
       sanitizedUpdates.workspaceHostOrder !== undefined
         ? normalizeExecutionHostOrder(sanitizedUpdates.workspaceHostOrder)

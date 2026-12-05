@@ -28521,6 +28521,25 @@
     "terminalUnverifiable": "Orca couldn't check whether the WSL distro {{distro}} is running, so it didn't start this terminal. Start the distro, then try again."
   },
   "bots": {
+    "listGroups": {
+      "title": "Sidebar groups",
+      "description": "Sidebar groups sit under the main bot list and fold their bots away. Hiding a bot only changes this list.",
+      "empty": "No groups yet.",
+      "rename": "Group name",
+      "delete": "Delete group",
+      "newPlaceholder": "New group name",
+      "add": "Add",
+      "done": "Done",
+      "allHidden": "All bots are hidden. Turn on Show hidden bots in Bot options.",
+      "hidden": "Hidden",
+      "newWithBot": "New sidebar group",
+      "moveTo": "Move to sidebar group",
+      "ungrouped": "Ungrouped",
+      "showBot": "Show bot",
+      "hideBot": "Hide bot",
+      "manage": "Manage sidebar groups…",
+      "showHidden": "Show hidden bots"
+    },
     "row": {
       "deleteTitle": "Delete {{name}}?",
       "deleteDescription": "Its folder stays at {{path}}, with its soul and memory.",
