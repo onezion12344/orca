@@ -30,9 +30,10 @@ export type PostTurnStallFacts = {
   now: number
   stallMs: number
   lastActivityAt: number | undefined
-  child:
-    | Pick<NonNullable<StructuredAgentSessionHostSession['child']>, 'phase' | 'close' | 'fence'>
-    | null
+  child: Pick<
+    NonNullable<StructuredAgentSessionHostSession['child']>,
+    'phase' | 'close' | 'fence'
+  > | null
   /** The provider's live turn id; null when idle, undefined when it cannot say. */
   liveTurnId: string | null | undefined
   activeTurnId: string | null
@@ -71,8 +72,7 @@ function postTurnStallCandidatesFor(
     .sort((left, right) => (left.handedOverAt ?? 0) - (right.handedOverAt ?? 0))
     .map((send) => ({
       clientMessageId: send.clientMessageId,
-      resume:
-        send.queuedMessageId !== undefined && !facts.resumedCards.has(send.queuedMessageId),
+      resume: send.queuedMessageId !== undefined && !facts.resumedCards.has(send.queuedMessageId),
       queuedMessageId: send.queuedMessageId ?? null
     }))
   return candidates.length > 0 ? candidates : null
@@ -162,13 +162,10 @@ export class StructuredAgentSessionPostTurnStallWatch {
       return
     }
     this.clearTimer(sessionId)
-    const timer = (this.deps.setTimeoutImpl ?? setTimeout)(
-      () => {
-        this.timers.delete(sessionId)
-        void this.inspect(sessionId)
-      },
-      this.deps.delayMs ?? STRUCTURED_AGENT_SESSION_POST_TURN_STALL_MS
-    )
+    const timer = (this.deps.setTimeoutImpl ?? setTimeout)(() => {
+      this.timers.delete(sessionId)
+      void this.inspect(sessionId)
+    }, this.deps.delayMs ?? STRUCTURED_AGENT_SESSION_POST_TURN_STALL_MS)
     timer.unref?.()
     this.timers.set(sessionId, timer)
   }

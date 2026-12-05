@@ -57,7 +57,7 @@ Upstream [stablyai/orca#46474](https://github.com/stablyai/orca/issues/46474).
 - A turn ends normally, but a send handed to the Claude CLI afterwards is enqueued and never
   started: the chat keeps reading working, context usage turns unknown, and every later message
   (including `orca orchestration send`) waits as a queued draft until a Stop.
-- At idle, only *started* unanswered dispatches are released; a dispatch still marked `queued`
+- At idle, only _started_ unanswered dispatches are released; a dispatch still marked `queued`
   (or with no lifecycle frame yet) stays in the held set forever, so the delivery loop never hands
   over the next card.
 - Orca now watches a chat that owes a send, has no live turn and no activity for 30 s: it settles

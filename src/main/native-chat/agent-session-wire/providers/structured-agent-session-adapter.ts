@@ -11,7 +11,7 @@ import type { CodexAccountUsageRead } from '../../../rate-limits/providers/codex
 import type { ClaudeAccountRecipe } from '../../../../shared/agent-session/lifecycle/accounts/agent-session-acquired-account'
 import type { StructuredAgentSessionAdmitFreshInput } from '../delivery/structured-agent-session-input-admission'
 import type { AiVaultConversationCopy } from '../../../../shared/ai-vault/resume/ai-vault-resume-preparation'
-import type { StructuredAgentSessionAdapterControls } from './structured-agent-session-adapter-account'
+import type { StructuredAgentSessionAdapterBase as AdapterControls } from './structured-agent-session-unstarted-sends'
 import type {
   AgentSessionRewindFork,
   AgentSessionRewindSupport
@@ -167,8 +167,6 @@ export type StructuredAgentSessionRetiringEvent = {
 
 export type StructuredAgentSessionProviderChildPhase = 'starting' | 'ready'
 
-export type UnstartedIds = readonly string[]
-
 /** Host passes the whole startup attempt; optional fields permit minimal adapter test inputs. */
 export type StructuredAgentSessionAcquireInput = Pick<
   StructuredAgentSessionStartupAttempt,
@@ -188,8 +186,6 @@ export type StructuredAgentSessionSetOptionInput = {
   /** Stop/close/quit aborts cannot wait for hung option writes; self-bounded adapters may ignore the signal. */
   signal?: AbortSignal
 }
-
-type AdapterControls = StructuredAgentSessionAdapterControls
 
 export type StructuredAgentSessionAdapter = AdapterControls & {
   readAccountUsage?(record: AgentSessionRecord, signal: AbortSignal): Promise<CodexAccountUsageRead>
@@ -291,15 +287,14 @@ export type StructuredAgentSessionAdapter = AdapterControls & {
     executionOptions?: AgentSessionExecutionOptions
   }): boolean
   /** Captures only this input's pending answer/output in the supplied live acquisition. */
-  capturePendingOutput?(
-    input: { sessionId: string; clientMessageId: string; fence: number; generation: string }
-  ): (() => boolean) | undefined
+  capturePendingOutput?(input: {
+    sessionId: string
+    clientMessageId: string
+    fence: number
+    generation: string
+  }): (() => boolean) | undefined
   /** Undefined without a live child; then the host conservatively treats unanswered sends as held. */
   heldSends?(sessionId: string): ReadonlySet<string> | undefined
-  /** Sends the live provider took but has not started; `queued` is its proof, `unknown` lacks it. */
-  unstartedSends?(sessionId: string): ReadonlyMap<string, 'queued' | 'unknown'> | undefined
-  /** Settle sends proven never started; resume returns their queued cards to the queue. */
-  abandonUnstartedSends?(id: string, ids: UnstartedIds, resume: boolean): Promise<UnstartedIds>
   /** Prove this acquisition’s root alive for lease renewal; absent/false falls back to PID probing. */
   holdsLiveProviderProcess?(sessionId: string, acquisitionGeneration: string): boolean
   /** This acquisition reattached a kept agent that had already ended; it only replays its output. */

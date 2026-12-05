@@ -25,7 +25,7 @@ function send(id: string, extra: Partial<AgentJournalSubmission> = {}): AgentJou
 }
 
 function states(
-  entries: Array<[string, 'queued' | 'unknown']> = []
+  entries: [string, 'queued' | 'unknown'][] = []
 ): ReadonlyMap<string, 'queued' | 'unknown'> {
   return new Map(entries)
 }
@@ -66,9 +66,7 @@ it('waits out recent activity, prompts, and a starting child', () => {
 
 it('ignores sends the provider started, sends another generation handed over, and young sends', () => {
   expect(postTurnStallCandidates(facts({ unstarted: states() }))).toBeNull()
-  expect(
-    postTurnStallCandidates(facts({ submissions: [send('stuck', { fence: 6 })] }))
-  ).toBeNull()
+  expect(postTurnStallCandidates(facts({ submissions: [send('stuck', { fence: 6 })] }))).toBeNull()
   expect(
     postTurnStallCandidates(facts({ submissions: [send('stuck', { handedOverAt: NOW - 1_000 })] }))
   ).toBeNull()

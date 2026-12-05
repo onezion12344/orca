@@ -7,18 +7,12 @@ import type {
 import type { ClaudeSession } from '../claude-structured-session-state'
 import { rejectedCardTransition } from '../../../native-chat/agent-session-journal/queued-messages/journal-queue-fold'
 import type { QueuedMessageRow } from '../../../native-chat/agent-session-journal/queued-messages/queued-message-table'
-import {
-  abandonClaudeUnstartedSends,
-  claudeUnstartedSendStates
-} from './claude-command-lifecycle'
+import { abandonClaudeUnstartedSends, claudeUnstartedSendStates } from './claude-command-lifecycle'
 
-type Tracked = { waiter: ClaudeDispatchWaiter; resolved: Array<string | null> }
+type Tracked = { waiter: ClaudeDispatchWaiter; resolved: (string | null)[] }
 
-function tracked(
-  clientMessageId: string | null,
-  commandLifecycle?: 'queued' | 'started'
-): Tracked {
-  const resolved: Array<string | null> = []
+function tracked(clientMessageId: string | null, commandLifecycle?: 'queued' | 'started'): Tracked {
+  const resolved: (string | null)[] = []
   return {
     resolved,
     waiter: {
@@ -49,7 +43,8 @@ function card(): QueuedMessageRow {
     holdReason: null,
     returnedReason: null,
     returnedRejection: null,
-    consumedAs: 'stuck'
+    consumedAs: 'stuck',
+    queuedAt: null
   }
 }
 
@@ -103,7 +98,7 @@ it('abandons only unstarted sends and requeues their cards on resume', () => {
   ])
   expect(settlements).toHaveLength(1)
   const settlement = settlements[0]
-  if (settlement?.state !== 'rejected') {
+  if (!settlement || !('state' in settlement) || settlement.state !== 'rejected') {
     throw new Error('resume must settle a rejection')
   }
   expect(settlement.unrun).toBe(true)

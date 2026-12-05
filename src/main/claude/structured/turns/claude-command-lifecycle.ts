@@ -18,7 +18,10 @@ import { isRootClaudeFrame } from './claude-turn-opening'
 import { forgetWaiter } from '../dispatch/claude-structured-dispatch-waiters'
 import { claudeDispatchRejection } from '../dispatch/claude-structured-dispatch-content'
 import type { ClaudeLateDispatchSettlement } from './claude-replay-turn-resolution'
-import type { ClaudeStartedSend } from '../claude-structured-dispatch-state'
+import type {
+  ClaudeLateDispatchOutcome,
+  ClaudeStartedSend
+} from '../claude-structured-dispatch-state'
 import type { ClaudeSession } from '../claude-structured-session-state'
 
 const UNSTARTED_VERDICT = {
@@ -222,7 +225,7 @@ export async function settleClaudeUnstarted(
   if (!session) {
     return []
   }
-  const settlements: Array<void | Promise<void>> = []
+  const settlements: (void | Promise<void>)[] = []
   const abandoned = abandonClaudeUnstartedSends(session, clientMessageIds, resume, (settlement) => {
     settlements.push(deps.onDispatchSettledLate?.({ sessionId, ...settlement }))
   })
