@@ -77,11 +77,11 @@ export function useMobileStructuredInterruptedContinue(
       ),
     [sessionKey]
   )
-  const [continued, setContinued] = useState({
-    sessionKey,
-    attempted: null as string | null,
-    resuming: false
-  })
+  const [continued, setContinued] = useState<{
+    sessionKey: string
+    attempted: string | null
+    resuming: boolean
+  }>({ sessionKey, attempted: null, resuming: false })
   const attemptedTurnItemId = continued.sessionKey === sessionKey ? continued.attempted : null
   const resuming = continued.sessionKey === sessionKey ? continued.resuming : false
   // A chat that dropped and came back since the cut: only then is the runtime reachable again.
