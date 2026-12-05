@@ -49,6 +49,18 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     ]
   },
   {
+    path: ['bot', 'rename'],
+    summary: 'Rename a bot',
+    usage: 'orca bot rename --bot <name|id> --name <new name> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'name'],
+    notes: [
+      ...BOT_NOTES,
+      'The new name shows everywhere Orca shows the bot, as renaming it in Orca does; its home folder keeps the path it was created with.',
+      'Names are 1–64 characters with no control characters, and no other bot may already hold the name, in any case.'
+    ],
+    examples: ['orca bot rename --bot ranger --name Scout']
+  },
+  {
     path: ['bot', 'chats'],
     summary:
       "List a bot's chats: each one's id, title, last activity, and what it was last asked and said",
