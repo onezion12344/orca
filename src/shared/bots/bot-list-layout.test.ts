@@ -15,9 +15,7 @@ import {
 } from './bot-list-layout'
 import { BotListLayoutParam } from '../rpc-contract/client-ui/client-ui-bot-params'
 
-type Entry =
-  | { kind: 'bot'; id: string }
-  | { kind: 'group'; id: string }
+type Entry = { kind: 'bot'; id: string } | { kind: 'group'; id: string }
 
 const bot = (id: string): Entry => ({ kind: 'bot', id })
 const room = (id: string): Entry => ({ kind: 'group', id })
@@ -97,10 +95,10 @@ describe('Bot list layout saved values', () => {
 describe('Bot list layout projection', () => {
   const layout = setBotListBotHidden(
     setBotListBotGroup(
-      addBotListGroup(
-        addBotListGroup(DEFAULT_BOT_LIST_LAYOUT, { id: 'g1', name: 'Academic' }),
-        { id: 'g2', name: 'Ops' }
-      ),
+      addBotListGroup(addBotListGroup(DEFAULT_BOT_LIST_LAYOUT, { id: 'g1', name: 'Academic' }), {
+        id: 'g2',
+        name: 'Ops'
+      }),
       'local/a',
       'g1'
     ),
@@ -114,7 +112,10 @@ describe('Bot list layout projection', () => {
     expect(shown.ungrouped.map((entry) => entry.id)).toEqual(['local/room', 'local/b'])
     expect(
       shown.groups.map(({ group, entries: members }) => [group.name, members.map((e) => e.id)])
-    ).toEqual([['Academic', ['local/a']], ['Ops', []]])
+    ).toEqual([
+      ['Academic', ['local/a']],
+      ['Ops', []]
+    ])
     expect(shown.hidden).toEqual([])
 
     const revealing = projectBotListEntries(entries, setBotListShowHidden(layout, true))
