@@ -6,7 +6,26 @@ import { createBoundedLogFileWriter, DEFAULT_MAX_QUEUED_CHARS } from './bounded-
 
 export const DEFAULT_MAX_BYTES = 10 * 1024 * 1024
 export const DEFAULT_MAX_FILES = 10
+export const CONSTRAINED_HOST_TRACE_MAX_FILES = 4
+const TRACE_CONSTRAINED_HOST_MEMORY_BYTES = 12 * 1024 ** 3
 export const DEFAULT_BATCH_WINDOW_MS = 200
+
+/** Rotated trace files are diagnostic only, so a small cgroup keeps fewer (ORCA_TRACE_MAX_FILES overrides). */
+export function traceMaxFilesFor(
+  envValue: string | undefined,
+  constrainedMemoryBytes: number
+): number {
+  const parsed = envValue === undefined ? Number.NaN : Number(envValue)
+  if (Number.isSafeInteger(parsed) && parsed > 0) {
+    // Rotation probes one path per file; cap the override instead of trusting the environment.
+    return Math.min(parsed, DEFAULT_MAX_FILES)
+  }
+  if (constrainedMemoryBytes <= 0 || constrainedMemoryBytes > TRACE_CONSTRAINED_HOST_MEMORY_BYTES) {
+    return DEFAULT_MAX_FILES
+  }
+  return CONSTRAINED_HOST_TRACE_MAX_FILES
+}
+
 const PRIVATE_DIRECTORY_MODE = 0o700
 const PRIVATE_FILE_MODE = 0o600
 export const DROPPED_RECORD_TYPE = 'trace-record-dropped'
@@ -59,7 +78,8 @@ function droppedRecordMarker(fields: Record<string, unknown>): string {
 export function createLocalFileSink(opts: LocalFileSinkOptions): LocalFileSink {
   const filePath = opts.filePath
   const maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES
-  const maxFiles = opts.maxFiles ?? DEFAULT_MAX_FILES
+  const maxFiles =
+    opts.maxFiles ?? traceMaxFilesFor(process.env.ORCA_TRACE_MAX_FILES, process.constrainedMemory())
   const maxQueuedChars = opts.maxQueuedChars ?? DEFAULT_MAX_QUEUED_CHARS
 
   // Traces contain paths and crash context; restrict access regardless of umask.
