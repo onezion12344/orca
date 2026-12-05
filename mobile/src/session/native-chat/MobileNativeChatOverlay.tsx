@@ -290,6 +290,7 @@ export function MobileNativeChatOverlayContent({
                       canStop={controller.nativeChatCanStop}
                       sendFollowUp={controller.nativeChatSendFollowUp}
                       structuredActivityUi={controller.nativeChatStructured}
+                      autoContinuing={continuation?.autoContinuing === true}
                       turnIndicator={controller.nativeChatTurnIndicator}
                       workingStartedAt={controller.nativeChatWorkingStartedAt}
                       settledTurns={controller.nativeChatSettledTurns}

@@ -54,13 +54,19 @@ export function useMobileNativeChatOfflineQueue(args: {
   inputLockReason: MobileNativeChatInputLockReason | null
   /** Not yet: a structured chat hasn't loaded its session (no fence to send with), or a terminal agent waits on a prompt, shown or folded away, that queued text would answer. */
   held: boolean
+  /** A Continue is resuming an interrupted turn: queued sends wait for it, then drain in order. */
+  autoResuming?: boolean
   send: Send
 }): MobileNativeChatOfflineQueue {
-  const { scope, inputLockReason, held, send } = args
+  const { scope, inputLockReason, held, autoResuming = false, send } = args
   const lockReason = useSettledMobileNativeChatInputLock(inputLockReason)
   const offline = inputLockReason === 'disconnected'
   // Wait out the settle too, so a connection that blinks back doesn't send into a stale chat.
-  const ready = inputLockReason === null && lockReason === null && !held
+  const ready = inputLockReason === null && lockReason === null && !held && !autoResuming
+  const autoResumingRef = useRef(autoResuming)
+  useLayoutEffect(() => {
+    autoResumingRef.current = autoResuming
+  }, [autoResuming])
   const sends = useMobileNativeChatOfflineSends(scope)
   const sendRef = useRef(send)
   useLayoutEffect(() => {
@@ -115,7 +121,7 @@ export function useMobileNativeChatOfflineQueue(args: {
     async (text, intent) => {
       // Behind anything already queued, paused or not, so messages reach the agent in the order sent.
       const waiting = readMobileNativeChatOfflineSends(scope).length > 0
-      if (!scope || !(offline || waiting || drainingRef.current)) {
+      if (!scope || !(offline || waiting || drainingRef.current || autoResumingRef.current)) {
         return send(text, intent)
       }
       // A send that carries its own inputs leaves the composer alone; else the composer's chips go with it.

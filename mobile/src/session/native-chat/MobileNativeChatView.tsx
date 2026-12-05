@@ -77,6 +77,7 @@ export function MobileNativeChatView({
   sendFollowUp,
   awaitingInput = null,
   structuredActivityUi = false,
+  autoContinuing = false,
   turnIndicator = null,
   workingStartedAt,
   settledTurns,
@@ -187,6 +188,7 @@ export function MobileNativeChatView({
     held: structuredActivityUi
       ? status !== 'ready'
       : (ask ?? permission ?? question ?? collapsedPrompt ?? awaitingInput) != null,
+    autoResuming: autoContinuing,
     send: onSend
   })
   const handleSend = useCallback(

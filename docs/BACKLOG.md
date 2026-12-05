@@ -35,6 +35,17 @@ Create a bot inside an existing department instead of only at the top level.
   automation) and the resulting bot name — and the owner can read the audit trail.
 - Status: **in progress**.
 
+### 3. Auto-continue a turn cut off by a runtime restart, then drain queued messages
+
+Upstream [stablyai/orca#57713](https://github.com/stablyai/orca/issues/57713).
+
+- After a remote runtime is killed and auto-restarted (OOM, update, reboot), the phone shows a manual
+  Continue and leaves composer messages queued while the host is unreachable, even after reconnect.
+- On reconnect the phone continues the latest interrupted turn once when the host recorded a host-side
+  stop (`crash`, `reboot`, `update`, never `quit`), then the offline queue drains in order. A person's
+  Stop, a newer message, or an earlier Continue attempt still wins; Continue is retried only by hand.
+- Status: **in progress**.
+
 ## More owner ideas
 
 <!-- Add new ideas here, one `###` heading each, with status and a link to the doc or issue. -->
