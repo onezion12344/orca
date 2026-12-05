@@ -176,7 +176,7 @@ export class BotController {
     origin: BotOrigin = {}
   ): Promise<Bot> {
     const name = freeBotName(store.getBots(), input.name)
-    const draft = { ...newBotRecord({ ...input, name }, Date.now()), ...origin }
+    const draft = { ...newBotRecord({ ...input, name }, Date.now(), store.getBots()), ...origin }
     const bot: Bot = {
       ...draft,
       ...(await makeBotsHome(

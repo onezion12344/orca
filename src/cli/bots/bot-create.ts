@@ -1,8 +1,9 @@
 // `orca bot create --offer`: shows the owner a card proposing a new bot, which creates nothing until
-// they press Create bot. Creating a bot is the owner's, in Orca.
+// they press Create bot. `--under <parent>` creates one directly in a bot's own subtree, when the owner
+// turned that policy on. Creating a global bot is the owner's, in Orca.
 import * as z from 'zod'
 import { readInjectedAgentSessionId } from '../../shared/agent-session/lifecycle/launch/agent-session-caller-env'
-import { BOT_AGENTS, isBotAgent, type BotAgent } from '../../shared/bot-types'
+import { BOT_AGENTS, isBotAgent, type Bot, type BotAgent } from '../../shared/bot-types'
 import { BOTS_CREATE_OFFER_AGENT_RUNTIME_CAPABILITY } from '../../shared/bot-runtime-capabilities'
 import { BOT_TEMPLATES, botTemplate } from '../../shared/bots/bot-templates'
 import type { HandedWorkspace } from '../../shared/bots/bot-made-for-workspaces'
@@ -157,8 +158,43 @@ async function offer({ flags, client, json }: Parameters<CommandHandler>[0]): Pr
   printResult(result, json, (value) => value.message)
 }
 
+const OFFER_ONLY_FLAGS = ['template', 'watches', 'does', 'reports', 'worktree']
+
+/** `orca bot create --under <parent>`: a bot creates a bot in its own subtree, when the owner allows it. */
+async function createUnder({ flags, client, json }: Parameters<CommandHandler>[0]): Promise<void> {
+  const callerSessionId = readInjectedAgentSessionId()
+  if (!callerSessionId) {
+    throw new RuntimeClientError('invalid_argument', "Run this from a bot's chat.")
+  }
+  if (flags.has('offer')) {
+    throw new RuntimeClientError('invalid_argument', 'Use --under or --offer, not both.')
+  }
+  const ignored = OFFER_ONLY_FLAGS.find((flag) => flags.has(flag))
+  if (ignored) {
+    throw new RuntimeClientError(
+      'invalid_argument',
+      `--${ignored} is only for --offer; --under creates the bot directly.`
+    )
+  }
+  const under = getRequiredStringFlag(flags, 'under')
+  const agent = agentFlag(getOptionalStringFlag(flags, 'agent'))
+  const purpose = getOptionalStringFlag(flags, 'purpose')
+  const response = await client.call<{ bot: Bot }>('bots.create', {
+    callerSessionId,
+    under,
+    name: getRequiredStringFlag(flags, 'name'),
+    ...(agent ? { agent } : {}),
+    ...(purpose ? { seed: { purpose } } : {})
+  })
+  printResult(response, json, (value) => `Created ${value.bot.name} under ${under}.`)
+}
+
 export const BOT_CREATE_HANDLERS: Record<string, CommandHandler> = {
   'bot create': async (context) => {
+    if (context.flags.has('under')) {
+      await createUnder(context)
+      return
+    }
     // Only the owner creates a bot, in Orca; from the CLI a bot can only propose one.
     if (!context.flags.has('offer')) {
       throw new RuntimeClientError(
