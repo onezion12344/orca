@@ -225,9 +225,9 @@ export async function settleClaudeUnstarted(
   if (!session) {
     return []
   }
-  const settlements: (void | Promise<void>)[] = []
+  const settlements: Promise<void>[] = []
   const abandoned = abandonClaudeUnstartedSends(session, clientMessageIds, resume, (settlement) => {
-    settlements.push(deps.onDispatchSettledLate?.({ sessionId, ...settlement }))
+    settlements.push(Promise.resolve(deps.onDispatchSettledLate?.({ sessionId, ...settlement })))
   })
   await Promise.all(settlements)
   return abandoned
