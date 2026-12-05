@@ -36,11 +36,14 @@ import {
   truncateAiVaultListResult,
   type AiVaultSessionDepth
 } from '../../../shared/ai-vault/scanning/ai-vault-session-depth'
+import { BoundedTtlCache } from '../../../shared/collections/bounded-ttl-cache'
 
 // Desktop and runtime RPC share this cache to avoid duplicate scans when mobile and desktop open together.
 const AI_VAULT_CACHE_TTL_MS = 60_000
 // Why several: readers with other scopes (a plugin, the mobile app) must not evict the panel's list.
 const AI_VAULT_CACHE_MAX_ENTRIES = 4
+// Count alone lets four large histories pin tens of MB each; still admit one whole list per scope.
+const AI_VAULT_LIST_CACHE_MAX_BYTES = 64 * 1024 * 1024
 
 export class AiVaultLocalScanError extends Error {
   constructor(
@@ -55,13 +58,45 @@ type CachedAiVaultList = {
   key: string
   depth: AiVaultSessionDepth
   result: AiVaultListResult
-  expiresAt: number
 }
 
-// Least recently used first.
-const cachedLists = new Map<string, CachedAiVaultList>()
-// One per cached list, cleared whenever the list leaves the cache.
-const expiryTimers = new Map<string, NodeJS.Timeout>()
+/** Retained heap for one list, walked once per cached scan instead of serializing its whole body. */
+function estimateAiVaultListResultBytes(result: AiVaultListResult): number {
+  const stack: unknown[] = [result]
+  let bytes = 0
+  while (stack.length > 0) {
+    const value = stack.pop()
+    bytes += 16
+    if (typeof value === 'string') {
+      bytes += value.length * 2
+    } else if (Array.isArray(value)) {
+      for (const child of value) {
+        stack.push(child)
+      }
+    } else if (value && typeof value === 'object') {
+      for (const [key, child] of Object.entries(value)) {
+        bytes += key.length * 2
+        stack.push(child)
+      }
+    }
+  }
+  return Math.min(bytes, Number.MAX_SAFE_INTEGER)
+}
+
+function aiVaultListCacheMaxBytes(): number {
+  const raw = process.env.ORCA_AI_VAULT_LIST_CACHE_MAX_BYTES
+  const parsed = raw === undefined ? Number.NaN : Number(raw)
+  return Number.isSafeInteger(parsed) && parsed > 0
+    ? Math.min(parsed, 512 * 1024 * 1024)
+    : AI_VAULT_LIST_CACHE_MAX_BYTES
+}
+
+const cachedLists = new BoundedTtlCache<string, CachedAiVaultList>({
+  maxEntries: AI_VAULT_CACHE_MAX_ENTRIES,
+  maxBytes: aiVaultListCacheMaxBytes(),
+  sizeOf: (entry) => estimateAiVaultListResultBytes(entry.result),
+  defaultTtlMs: AI_VAULT_CACHE_TTL_MS
+})
 let scanCoordinator = new AiVaultScanCoordinator()
 // Reject cache writes from scans that began before invalidation, or late results can resurrect deleted sessions.
 let cacheGeneration = 0
@@ -75,14 +110,13 @@ export async function listAiVaultSessions(
   const key = aiVaultLocalScanScopeKey(args)
   const depth = requestedAiVaultSessionDepth(args)
   const scanKey = aiVaultLocalScanKey(args)
-  const now = Date.now()
   if (args?.force === true) {
     clearAiVaultBackgroundRestartCircuit()
   }
   // A full list for the same paths holds every row a scope-only one would, so All -> Project needs no rescan.
   const fullKey = args?.scopeOnly ? aiVaultLocalScanScopeKey({ ...args, scopeOnly: false }) : key
   const cachedList =
-    args?.force === true ? undefined : servingCachedList([key, fullKey], depth, args, now)
+    args?.force === true ? undefined : servingCachedList([key, fullKey], depth, args)
   if (cachedList) {
     return truncateAiVaultListResult(cachedList.result, depth, args?.scopePaths)
   }
@@ -137,7 +171,6 @@ export async function listAiVaultSessions(
         if (
           args?.force === true ||
           !current ||
-          current.expiresAt <= Date.now() ||
           !aiVaultCachedDepthServes(current.depth, depth, args?.scopePaths)
         ) {
           // A forced refresh supersedes every list: an older one for another scope (the
@@ -146,12 +179,7 @@ export async function listAiVaultSessions(
             forgetAllCachedLists()
             forcedRefreshEpoch++
           }
-          rememberCachedList({
-            key,
-            depth,
-            result,
-            expiresAt: Date.now() + AI_VAULT_CACHE_TTL_MS
-          })
+          rememberCachedList({ key, depth, result })
         }
       }
       return result
@@ -163,49 +191,25 @@ export async function listAiVaultSessions(
 function servingCachedList(
   keys: readonly string[],
   depth: AiVaultSessionDepth,
-  args: AiVaultListArgs | undefined,
-  now: number
+  args: AiVaultListArgs | undefined
 ): CachedAiVaultList | undefined {
   for (const key of keys) {
+    // get() drops an expired entry and marks a hit most recently used.
     const entry = cachedLists.get(key)
-    if (
-      entry &&
-      entry.expiresAt > now &&
-      aiVaultCachedDepthServes(entry.depth, depth, args?.scopePaths)
-    ) {
-      cachedLists.delete(key)
-      cachedLists.set(key, entry)
+    if (entry && aiVaultCachedDepthServes(entry.depth, depth, args?.scopePaths)) {
       return entry
     }
   }
   return undefined
 }
 
-function forgetCachedList(key: string): void {
-  cachedLists.delete(key)
-  clearTimeout(expiryTimers.get(key))
-  expiryTimers.delete(key)
-}
-
 function forgetAllCachedLists(): void {
-  for (const key of cachedLists.keys()) {
-    forgetCachedList(key)
-  }
+  cachedLists.clear()
 }
 
 function rememberCachedList(entry: CachedAiVaultList): void {
-  forgetCachedList(entry.key)
-  cachedLists.set(entry.key, entry)
-  // An expired list is never served, and a whole history's list is tens of MB of main's heap.
-  const timer = setTimeout(() => forgetCachedList(entry.key), entry.expiresAt - Date.now())
-  timer.unref()
-  expiryTimers.set(entry.key, timer)
-  for (const oldest of cachedLists.keys()) {
-    if (cachedLists.size <= AI_VAULT_CACHE_MAX_ENTRIES) {
-      break
-    }
-    forgetCachedList(oldest)
-  }
+  // A list over the byte budget is served but not cached; the next request rescans instead.
+  cachedLists.set(entry.key, entry, AI_VAULT_CACHE_TTL_MS)
 }
 
 export function aiVaultSessionListCacheGeneration(): number {

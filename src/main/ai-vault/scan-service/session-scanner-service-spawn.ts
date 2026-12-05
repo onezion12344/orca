@@ -40,8 +40,18 @@ import {
 const AI_VAULT_SERVICE_HEAP_MB = 384
 const AI_VAULT_SERVICE_HEAP_AFTER_OOM_MB = 1024
 
+/** ORCA_AI_VAULT_SCANNER_HEAP_MB caps the scanner's heap on hosts that share their cgroup with builds. */
+function configuredAiVaultServiceHeapMb(): number | null {
+  const parsed = Number(process.env.ORCA_AI_VAULT_SCANNER_HEAP_MB)
+  return Number.isSafeInteger(parsed) && parsed >= 128 ? Math.min(parsed, 4096) : null
+}
+
 // A history that exhausted the default heap would exhaust it again on every Refresh.
 function aiVaultServiceHeapMb(afterOutOfMemory: boolean): number {
+  const configured = configuredAiVaultServiceHeapMb()
+  if (configured !== null) {
+    return configured
+  }
   if (!afterOutOfMemory) {
     return AI_VAULT_SERVICE_HEAP_MB
   }
