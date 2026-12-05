@@ -15,6 +15,8 @@ import {
 import { readClaudeFrameString } from '../startup/claude-structured-init-proof'
 import { claudeText } from '../journal/claude-structured-item-translation'
 import { isRootClaudeFrame } from './claude-turn-opening'
+import { forgetWaiter } from '../dispatch/claude-structured-dispatch-waiters'
+import { claudeDispatchRejection } from '../dispatch/claude-structured-dispatch-content'
 import type { ClaudeLateDispatchSettlement } from './claude-replay-turn-resolution'
 import type { ClaudeStartedSend } from '../claude-structured-dispatch-state'
 import type { ClaudeSession } from '../claude-structured-session-state'
@@ -141,4 +143,89 @@ export function releaseClaudeDispatchesUnansweredAtIdle(
 ): void {
   const started = session.dispatchWaiters.filter((waiter) => waiter.commandLifecycle === 'started')
   releaseClaudeDispatchWaitersInDoubt(session, started, DISPATCH_DOUBT_PROVIDER_IDLE, onSettledLate)
+}
+
+const POST_TURN_STALL_REASON = 'provider took the send but never started it'
+
+/** Sends the CLI took but never started; its lifecycle says queued, or no frame has come back yet. */
+export function claudeUnstartedSendStates(
+  session: ClaudeSession | undefined
+): ReadonlyMap<string, 'queued' | 'unknown'> | undefined {
+  if (!session) {
+    return undefined
+  }
+  const states = new Map<string, 'queued' | 'unknown'>()
+  for (const waiter of session.dispatchWaiters) {
+    if (waiter.clientMessageId !== null && waiter.commandLifecycle !== 'started') {
+      const state = waiter.commandLifecycle === 'queued' ? 'queued' : 'unknown'
+      states.set(waiter.clientMessageId, state)
+    }
+  }
+  return states
+}
+
+/** Settle sends proven never started: resume requeues their cards, else their delivery stays unknown. */
+export function abandonClaudeUnstartedSends(
+  session: ClaudeSession,
+  clientMessageIds: readonly string[],
+  resume: boolean,
+  onSettledLate?: ClaudeLateDispatchSettlement
+): string[] {
+  const wanted = new Set(clientMessageIds)
+  const abandoned = session.dispatchWaiters.filter(
+    (waiter) =>
+      waiter.clientMessageId !== null &&
+      wanted.has(waiter.clientMessageId) &&
+      (resume ? waiter.commandLifecycle === 'queued' : waiter.commandLifecycle !== 'started')
+  )
+  for (const waiter of abandoned) {
+    forgetWaiter(session, waiter)
+    waiter.resolve(null)
+  }
+  for (const waiter of abandoned) {
+    const clientMessageId = waiter.clientMessageId
+    if (clientMessageId === null) {
+      continue
+    }
+    onSettledLate?.(
+      resume
+        ? {
+            clientMessageId,
+            state: 'rejected',
+            unrun: true,
+            ...claudeDispatchRejection(
+              agentSessionFailureFact('notDelivered', { neverReachedAgent: true })
+            )
+          }
+        : { clientMessageId, state: 'unknown', reason: POST_TURN_STALL_REASON }
+    )
+  }
+  return abandoned.flatMap((waiter) =>
+    waiter.clientMessageId === null ? [] : [waiter.clientMessageId]
+  )
+}
+
+export type ClaudeLateSettleDeps = {
+  onDispatchSettledLate?: (
+    input: { sessionId: string } & ClaudeLateDispatchOutcome
+  ) => void | Promise<void>
+}
+
+/** Late settlements for sends proven never started; a missing session abandons nothing. */
+export async function settleClaudeUnstarted(
+  session: ClaudeSession | undefined,
+  sessionId: string,
+  clientMessageIds: readonly string[],
+  resume: boolean,
+  deps: ClaudeLateSettleDeps
+): Promise<readonly string[]> {
+  if (!session) {
+    return []
+  }
+  const settlements: Array<void | Promise<void>> = []
+  const abandoned = abandonClaudeUnstartedSends(session, clientMessageIds, resume, (settlement) => {
+    settlements.push(deps.onDispatchSettledLate?.({ sessionId, ...settlement }))
+  })
+  await Promise.all(settlements)
+  return abandoned
 }

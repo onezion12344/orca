@@ -176,6 +176,11 @@ export class StructuredAgentSessionAdapterRouter implements Adapter {
   heldSends = (sessionId: string): ReadonlySet<string> | undefined =>
     this.liveOwnerOrNull(sessionId)?.heldSends?.(sessionId)
 
+  unstartedSends = (id: string) => this.liveOwnerOrNull(id)?.unstartedSends?.(id)
+
+  abandonUnstartedSends = (id: string, ids: readonly string[], resume: boolean) =>
+    this.liveOwnerOrNull(id)?.abandonUnstartedSends?.(id, ids, resume) ?? Promise.resolve([])
+
   holdsLiveProviderProcess = (sessionId: string, acquisitionGeneration: string): boolean =>
     this.liveOwnerOrNull(sessionId)?.holdsLiveProviderProcess?.(sessionId, acquisitionGeneration) ??
     false

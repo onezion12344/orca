@@ -46,6 +46,7 @@ import { settleStructuredAgentSessionLeftovers } from '../termination/structured
 import { createStructuredAgentSessionRanRecorder } from '../options/structured-agent-session-ran-options'
 import { createHostProviderSwitchHooks } from '../operations/structured-agent-session-provider-switch'
 import { createHostDeliveryAfterCommit } from './structured-agent-session-delivery-after-commit'
+import { createStructuredAgentSessionPostTurnStallWatch } from './structured-agent-session-post-turn-stall'
 
 export type StructuredAgentSessionConversationDelivery = {
   loop: StructuredAgentSessionDeliveryLoop
@@ -90,6 +91,8 @@ export function createStructuredAgentSessionConversationDelivery(input: {
   /** Stops a chat's child as its lifetime does, for one the chat outgrew (a new login, account or
    *  permission mode) or one a permission change replaces. */
   stopAgent: (sessionId: string, ending: StructuredAgentSessionStopEnding) => Promise<void>
+  /** Wall-clock of the chat's last journal/provider activity, for the post-turn stall watch. */
+  lastActivityAt?: (sessionId: string) => number | undefined
   clientDelivery: Pick<
     StructuredAgentSessionClientDelivery,
     | 'publishRestored'
@@ -214,6 +217,7 @@ export function createStructuredAgentSessionConversationDelivery(input: {
         fence
       )
   })
+  const postTurnStall = createStructuredAgentSessionPostTurnStallWatch(input, loop, deps)
   const keptOpens = new StructuredAgentSessionKeptOpens({
     sessions,
     serialize: input.serialize,
@@ -252,7 +256,8 @@ export function createStructuredAgentSessionConversationDelivery(input: {
     deliveryOrder,
     commitPendingProviderSwitch: (sessionId) =>
       commitPendingProviderSwitch(sessionId, { reconcile: true }),
-    wakeLoop: (sessionId) => void loop.wake(sessionId)
+    wakeLoop: (sessionId) => void loop.wake(sessionId),
+    onCommit: (sessionId) => postTurnStall.noteCommitted(sessionId)
   })
   // Queue death-proof revisions without awaiting: the writer may already hold session serialization.
   const stopResettling = deps.store.onDeathEvidence((sessionId) => {
@@ -293,6 +298,7 @@ export function createStructuredAgentSessionConversationDelivery(input: {
       }),
     dispose: () => {
       loop.dispose()
+      postTurnStall.dispose()
       stopResettling()
       keptOpens.dispose()
     },

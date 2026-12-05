@@ -94,6 +94,7 @@ export class StructuredAgentSessionHost {
       startProviderChild: (id, startedFor) => claimAgent(this.attachContext(), id, startedFor),
       readiness: (id, child) => this.runtimeState.startupAttempts.readiness(id, child),
       stopAgent: (id, ending) => this.lifetime.stopAgent(id, ending),
+      lastActivityAt: (id) => this.sessions.lastActivityAt(id),
       clientDelivery: this.clientDelivery
     })
     this.startup = createStartupRecovery(deps, this.runtimeState.reconcileLeases, this.runtimeState)

@@ -50,6 +50,21 @@ Upstream [stablyai/orca#57713](https://github.com/stablyai/orca/issues/57713).
   Stop, a newer message, or an earlier Continue attempt still wins; Continue is retried only by hand.
 - Status: **in progress**.
 
+### 4. Recover a post-turn hang where an accepted send never starts
+
+Upstream [stablyai/orca#46474](https://github.com/stablyai/orca/issues/46474).
+
+- A turn ends normally, but a send handed to the Claude CLI afterwards is enqueued and never
+  started: the chat keeps reading working, context usage turns unknown, and every later message
+  (including `orca orchestration send`) waits as a queued draft until a Stop.
+- At idle, only *started* unanswered dispatches are released; a dispatch still marked `queued`
+  (or with no lifecycle frame yet) stays in the held set forever, so the delivery loop never hands
+  over the next card.
+- Orca now watches a chat that owes a send, has no live turn and no activity for 30 s: it settles
+  the unstarted send, returns a queued card to the queue (once), restarts the wedged child, and
+  drains the queue in order. A live or streaming turn is never touched.
+- Status: **in progress**.
+
 ## More owner ideas
 
 <!-- Add new ideas here, one `###` heading each, with status and a link to the doc or issue. -->

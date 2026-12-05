@@ -15,9 +15,12 @@ export function createHostDeliveryAfterCommit(input: {
   deliveryOrder: StructuredAgentSessionDeliveryOrder
   commitPendingProviderSwitch: (sessionId: string) => Promise<boolean>
   wakeLoop: (sessionId: string) => void
+  /** Observe the commit even when the wake below is coalesced; used by the post-turn stall watch. */
+  onCommit?: (sessionId: string) => void
 }) {
   const wakesQueued = new Set<string>()
   return (sessionId: string, journal: AgentSessionJournal): void => {
+    input.onCommit?.(sessionId)
     if (wakesQueued.has(sessionId)) {
       return
     }
