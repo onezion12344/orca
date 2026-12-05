@@ -3,6 +3,7 @@ import { closeEnvironmentStore } from '../../../shared/remote-runtime/host-store
 import { worktreeRemovalLifetime } from '../../workspaces/removal/worktree-removal-lifetime'
 import { setRuntimeBrowserCommandsFactory } from '../../runtime/browser/installation/runtime-browser-commands-factory'
 import { markHostShuttingDown } from '../../startup/quit/host-shutdown-state'
+import { markHostStopSignal } from '../../startup/quit/host-stop-signal'
 import { setDesktopBrowserBridgeHostEnabled } from '../../runtime/desktop-browser-bridge/desktop-browser-bridge-registry'
 import { ORCAD_MANAGED_ACTIVATION_ROOT_ENV } from '../../../shared/remote-runtime/serve-supervisor/orcad-managed-launch-env'
 import { startOrcadBrowserProvider } from '../browser-providers/orcad-browser-startup'
@@ -153,7 +154,11 @@ export function installOrcadShutdownSignals(
   }
   installedShutdown = shutdown
   process.on('SIGINT', () => shutdown('SIGINT'))
-  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGTERM', () => {
+    // systemd stops/restarts the unit with SIGTERM (an OOM child stops it too): the host went away.
+    markHostStopSignal()
+    shutdown('SIGTERM')
+  })
   // Survive terminal hangups; INT/TERM request graceful shutdown.
   if (process.platform !== 'win32') {
     process.on('SIGHUP', () => {})

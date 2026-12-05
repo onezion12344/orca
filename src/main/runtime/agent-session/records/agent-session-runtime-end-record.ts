@@ -1,6 +1,6 @@
-// One file per runtime avoids cross-process read/modify/write loss; record start plus graceful quit/update.
+// One file per runtime avoids cross-process read/modify/write loss; record start plus graceful end.
 // Only a recorded start without end implies crash; missing/unreadable/pruned records leave cause unknown.
-// A quit just before this boot was the OS restarting: its agents died in the reboot, not by Orca.
+// A host-stopped headless runtime records reboot; a quit just before this boot was the OS restarting.
 
 import { mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { readdir, rm } from 'node:fs/promises'
@@ -16,10 +16,12 @@ import {
   readNodeFileWithinLimit
 } from '../../../../shared/file-content/node-bounded-file-reader'
 import type { AgentSessionOrcaStopCause } from '../../../../shared/agent-session/lifecycle/stopping/agent-session-orca-stop'
+import { agentSessionOrcaStopCauseForRuntimeEnd } from '../../../../shared/agent-session/lifecycle/stopping/agent-session-host-stop'
 import {
   AGENT_SESSION_RESUME_TRIGGERS,
   type AgentSessionResumeTrigger
 } from '../../../../shared/agent-session/lifecycle/resume/agent-session-resume-marker'
+import { isHostStopSignal } from '../../../startup/quit/host-stop-signal'
 
 const RUNTIMES_DIRECTORY = 'agent-session-runtimes'
 // Retain enough history to attribute owners from recent restarts.
@@ -34,10 +36,13 @@ const QUIT_BOOT_TOLERANCE_MS = 5_000
 // A quit this close before the boot was the OS shutting Orca down on its way to restarting.
 const SHUTDOWN_BEFORE_BOOT_MS = 10 * 60_000
 
+/** A host-stopped runtime records `reboot`; the record predates that, so reads accept it too. */
+type RuntimeEndTrigger = AgentSessionResumeTrigger | 'reboot'
+
 type RuntimeRecord = {
   runtime: string
   startedAt: number
-  end?: { trigger: AgentSessionResumeTrigger; at: number }
+  end?: { trigger: RuntimeEndTrigger; at: number }
 }
 
 type CurrentRuntimeRecord = {
@@ -121,7 +126,8 @@ export function recordAgentSessionRuntimeEnd(
     return
   }
   if (!current.record.end) {
-    current.record = { ...current.record, end: { trigger, at: now } }
+    const endTrigger = agentSessionOrcaStopCauseForRuntimeEnd(trigger, isHostStopSignal())
+    current.record = { ...current.record, end: { trigger: endTrigger, at: now } }
   }
   try {
     writeRecord(current.path, current.record)
@@ -149,7 +155,8 @@ export function recordAgentSessionRuntimeEndAsync(
   }
   const state = current
   if (!state.record.end) {
-    state.record = { ...state.record, end: { trigger, at: now } }
+    const endTrigger = agentSessionOrcaStopCauseForRuntimeEnd(trigger, isHostStopSignal())
+    state.record = { ...state.record, end: { trigger: endTrigger, at: now } }
   }
   const payload = JSON.stringify(state.record)
   let write!: Promise<void>
@@ -175,8 +182,10 @@ export function recordAgentSessionRuntimeEndAsync(
   return write
 }
 
-function readTrigger(value: unknown): AgentSessionResumeTrigger | undefined {
-  return AGENT_SESSION_RESUME_TRIGGERS.find((trigger) => trigger === value)
+function readTrigger(value: unknown): RuntimeEndTrigger | undefined {
+  return value === 'reboot'
+    ? 'reboot'
+    : AGENT_SESSION_RESUME_TRIGGERS.find((trigger) => trigger === value)
 }
 
 type RecordedEnd = { cause: AgentSessionOrcaStopCause; at?: number }

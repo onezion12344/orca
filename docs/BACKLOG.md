@@ -41,6 +41,10 @@ Upstream [stablyai/orca#57713](https://github.com/stablyai/orca/issues/57713).
 
 - After a remote runtime is killed and auto-restarted (OOM, update, reboot), the phone shows a manual
   Continue and leaves composer messages queued while the host is unreachable, even after reconnect.
+- The recorded cause was `quit` for the owner's headless runtime: its systemd unit stopped it with
+  SIGTERM after the OOM killer took a child process, so the journal read as a person quitting.
+- A headless runtime stopped by its host (systemd SIGTERM, reboot, OOM unit stop) now records the cut
+  as `reboot`, and a signed-out/person `quit` stays `quit`.
 - On reconnect the phone continues the latest interrupted turn once when the host recorded a host-side
   stop (`crash`, `reboot`, `update`, never `quit`), then the offline queue drains in order. A person's
   Stop, a newer message, or an earlier Continue attempt still wins; Continue is retried only by hand.
