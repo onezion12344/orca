@@ -85,15 +85,13 @@ export function useMobileStructuredInterruptedContinue(
   const attemptedTurnItemId = continued.sessionKey === sessionKey ? continued.attempted : null
   const resuming = continued.sessionKey === sessionKey ? continued.resuming : false
   // A chat that dropped and came back since the cut: only then is the runtime reachable again.
-  const outage = useRef({ sessionKey, seen: false })
-  if (outage.current.sessionKey !== sessionKey) {
-    outage.current = { sessionKey, seen: false }
-  }
+  const outages = useRef(new Set<string>())
   useEffect(() => {
     if (!input.connected) {
-      outage.current.seen = true
+      outages.current.add(sessionKey)
     }
   }, [input.connected, sessionKey])
+  const sawOutage = outages.current.has(sessionKey)
   const startContinue = useCallback(
     (turnItemId: string) => {
       if (!client || !sessionId) {
@@ -124,7 +122,7 @@ export function useMobileStructuredInterruptedContinue(
   const autoContinue = nativeChatOrcaStopAutoContinue({
     cut,
     offeredTurnItemId,
-    reconnected: input.connected && outage.current.seen,
+    reconnected: input.connected && sawOutage,
     autoContinuedTurnItemId: attemptedTurnItemId
   })
   const autoStartable = client !== null && sessionId !== null
@@ -132,9 +130,9 @@ export function useMobileStructuredInterruptedContinue(
     if (autoContinue === null || !autoStartable) {
       return
     }
-    outage.current.seen = false
+    outages.current.delete(sessionKey)
     startContinue(autoContinue)
-  }, [autoContinue, autoStartable, startContinue])
+  }, [autoContinue, autoStartable, sessionKey, startContinue])
   const continueNow = useCallback(() => {
     if (offeredTurnItemId === null) {
       return
