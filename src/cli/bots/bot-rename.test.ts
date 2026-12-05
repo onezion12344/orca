@@ -1,51 +1,30 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTestBot } from '../../shared/bots/bot.test-fixture'
+import type { HandlerContext } from '../dispatch/dispatch'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { BOT_HANDLERS } from './bot'
 
-type RenameParams = { botId: string; updates: { name: string } }
-
-/** `orca bot rename` against a host whose roster is `bots`; `update` answers `bots.update`. */
-function renameOn(
-  bots: ReturnType<typeof makeTestBot>[],
-  update: (params: RenameParams) => unknown
-) {
-  const calls: { method: string; params: unknown }[] = []
-  const call = async (method: string, params?: RenameParams) => {
-    calls.push({ method, params })
-    if (method === 'bots.list') {
-      return {
-        id: 'list',
-        ok: true,
-        result: { bots, threadReplies: false },
-        _meta: { runtimeId: 'host' }
-      }
-    }
-    if (method === 'bots.update' && params) {
-      return update(params)
-    }
-    throw new Error(`Unexpected ${method}`)
-  }
-  const run = (flags: [string, string][], json = true) =>
-    BOT_HANDLERS['bot rename']({
-      flags: new Map<string, string | boolean>(flags),
-      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: rename reads only client.call.
-      client: { call } as never,
-      cwd: '/',
-      json,
-      rawArgs: []
-    })
-  return { calls, run }
+function fakeClient(call: ReturnType<typeof vi.fn>): HandlerContext['client'] {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: rename tests only invoke client.call.
+  return { call } as unknown as HandlerContext['client']
 }
 
-function renamed(bot: ReturnType<typeof makeTestBot>, params: RenameParams) {
-  return {
-    id: 'update',
-    ok: true,
-    result: { bot: { ...bot, name: params.updates.name } },
-    _meta: { runtimeId: 'host' }
-  }
-}
+const flags = (entries: Record<string, string | boolean>) =>
+  new Map<string, string | boolean>(Object.entries(entries))
+
+const roster = (bots: ReturnType<typeof makeTestBot>[]) => ({
+  id: 'list',
+  ok: true,
+  result: { bots, threadReplies: false },
+  _meta: { runtimeId: 'host' }
+})
+
+const renamed = (bot: ReturnType<typeof makeTestBot>, name: string) => ({
+  id: 'update',
+  ok: true,
+  result: { bot: { ...bot, name } },
+  _meta: { runtimeId: 'host' }
+})
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -54,10 +33,21 @@ afterEach(() => {
 describe('orca bot rename', () => {
   it('renames through bots.update, the same call the Orca UI makes', async () => {
     const bot = makeTestBot()
-    const { calls, run } = renameOn([bot], (params) => renamed(bot, params))
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const calls: { method: string; params: unknown }[] = []
+    const client = fakeClient(
+      vi.fn(async (method: string, params: unknown) => {
+        calls.push({ method, params })
+        return method === 'bots.list' ? roster([bot]) : renamed(bot, 'Scout')
+      })
+    )
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
 
-    await run([['bot', 'Reviewer'], ['name', ' Scout ']], false)
+    await BOT_HANDLERS['bot rename']!({
+      flags: flags({ bot: 'Reviewer', name: ' Scout ' }),
+      client,
+      cwd: '/',
+      json: false
+    })
 
     expect(calls).toEqual([
       { method: 'bots.list', params: undefined },
@@ -67,40 +57,74 @@ describe('orca bot rename', () => {
   })
 
   it('refuses a bot the host does not list, before any update', async () => {
-    const { calls, run } = renameOn([], () => {
-      throw new Error('Unexpected bots.update')
-    })
+    const calls: { method: string; params: unknown }[] = []
+    const client = fakeClient(
+      vi.fn(async (method: string, params: unknown) => {
+        calls.push({ method, params })
+        return roster([])
+      })
+    )
 
-    await expect(run([['bot', 'Ghost'], ['name', 'Scout']])).rejects.toMatchObject({
-      code: 'invalid_argument',
-      message: 'No bot named Ghost'
-    })
+    await expect(
+      BOT_HANDLERS['bot rename']!({
+        flags: flags({ bot: 'Ghost', name: 'Scout' }),
+        client,
+        cwd: '/',
+        json: true
+      })
+    ).rejects.toMatchObject({ code: 'invalid_argument', message: 'No bot named Ghost' })
     expect(calls.map((call) => call.method)).toEqual(['bots.list'])
   })
 
   it('reports a name another bot holds as a refusal, not a raw wire code', async () => {
     const bot = makeTestBot()
-    const { run } = renameOn([bot], () => {
-      throw new RuntimeClientError('bot_name_taken', 'bot_name_taken')
-    })
+    const client = fakeClient(
+      vi.fn(async (method: string) => {
+        if (method === 'bots.list') {
+          return roster([bot])
+        }
+        throw new RuntimeClientError('bot_name_taken', 'bot_name_taken')
+      })
+    )
 
-    await expect(run([['bot', 'Reviewer'], ['name', 'Scout']])).rejects.toMatchObject({
+    await expect(
+      BOT_HANDLERS['bot rename']!({
+        flags: flags({ bot: 'Reviewer', name: 'Scout' }),
+        client,
+        cwd: '/',
+        json: true
+      })
+    ).rejects.toMatchObject({
       code: 'invalid_argument',
       message: 'Another bot already has that name.'
     })
   })
 
   it('rejects an empty or overlong name before asking the host', async () => {
-    const { calls, run } = renameOn([makeTestBot()], () => {
-      throw new Error('Unexpected bots.update')
-    })
+    const calls: { method: string; params: unknown }[] = []
+    const client = fakeClient(
+      vi.fn(async (method: string, params: unknown) => {
+        calls.push({ method, params })
+        return roster([makeTestBot()])
+      })
+    )
 
-    await expect(run([['bot', 'Reviewer'], ['name', '   ']])).rejects.toMatchObject({
-      code: 'invalid_argument'
-    })
-    await expect(run([['bot', 'Reviewer'], ['name', 'x'.repeat(65)]])).rejects.toMatchObject({
-      code: 'invalid_argument'
-    })
+    await expect(
+      BOT_HANDLERS['bot rename']!({
+        flags: flags({ bot: 'Reviewer', name: '   ' }),
+        client,
+        cwd: '/',
+        json: true
+      })
+    ).rejects.toMatchObject({ code: 'invalid_argument' })
+    await expect(
+      BOT_HANDLERS['bot rename']!({
+        flags: flags({ bot: 'Reviewer', name: 'x'.repeat(65) }),
+        client,
+        cwd: '/',
+        json: true
+      })
+    ).rejects.toMatchObject({ code: 'invalid_argument' })
     expect(calls).toEqual([])
   })
 })
