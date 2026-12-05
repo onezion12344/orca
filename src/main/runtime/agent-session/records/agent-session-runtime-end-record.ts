@@ -21,7 +21,7 @@ import {
   AGENT_SESSION_RESUME_TRIGGERS,
   type AgentSessionResumeTrigger
 } from '../../../../shared/agent-session/lifecycle/resume/agent-session-resume-marker'
-import { isHostStopSignal } from '../../../startup/quit/host-stop-signal'
+import { isHostStopSignal } from '../../../startup/quit/host-shutdown-state'
 
 const RUNTIMES_DIRECTORY = 'agent-session-runtimes'
 // Retain enough history to attribute owners from recent restarts.

@@ -1,7 +1,7 @@
 import { isQuittingForUpdate } from '../../updater/updater-service-slot'
 import { quitFromUserCommand } from '../main-window/main-window-actions'
 import { quitProcess } from '../quit/process-quit-request'
-import { markHostStopSignal } from '../quit/host-stop-signal'
+import { markHostStopSignal } from '../quit/host-shutdown-state'
 import { installServeNativeQuitGuard } from './serve-native-quit-guard'
 import { registerServeSignalHandlers } from './serve-signal-handlers'
 

@@ -5,7 +5,7 @@ import {
   isAgentSessionOrcaStopCause
 } from '../../../../shared/agent-session/lifecycle/stopping/agent-session-orca-stop'
 import type { AgentSessionResumeTrigger } from '../../../../shared/agent-session/lifecycle/resume/agent-session-resume-marker'
-import { isHostStopSignal } from '../../../startup/quit/host-stop-signal'
+import { isHostStopSignal } from '../../../startup/quit/host-shutdown-state'
 import {
   agentSessionFailureWords,
   type AgentSessionFailureWordsContext
