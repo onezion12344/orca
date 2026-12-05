@@ -107,6 +107,8 @@ docs/**
 !docs/agents-md-refs/
 !docs/agents-md-refs/**
 !docs/agent-skill-sharing-implementation-checklist.md
+!docs/fork-workflow.md
+!docs/BACKLOG.md
 !docs/mobile-terminal-shortcut-bar.md
 
 .stably/*
