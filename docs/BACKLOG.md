@@ -8,6 +8,18 @@ Status: **in progress** (a patch worker is building it) · **queued** · **done*
 
 ## In progress
 
+### 6. Bot groups/hide (owner item 30)
+
+Group or collapse bots in the bot list after Recent, hide bots, and persist the chosen layout.
+
+- Status: **in progress** — branch `sheepgentics/bot-groups-hide` is being built now.
+
+## More owner ideas
+
+<!-- Add new ideas here, one `###` heading each, with status and a link to the doc or issue. -->
+
+## Done
+
 ### 1. `orca bot rename` CLI
 
 Rename a bot from the CLI, backed by the same store the UI uses.
@@ -18,7 +30,7 @@ Rename a bot from the CLI, backed by the same store the UI uses.
   UI: validate the name, refuse a name that already exists, and keep the bot's home workspace, chat
   titles and `orca orchestration send --to bot:<name>` addressing consistent.
 - Works on a paired server like the other `orca bot` verbs.
-- Status: **in progress**.
+- Status: **done** — PR [#1](https://github.com/onezion12344/orca/pull/1), commit `bfb573a4ca0`.
 
 ### 2. Scoped bot creation: `orca bot create --under <parent>`
 
@@ -33,7 +45,7 @@ Create a bot inside an existing department instead of only at the top level.
   bot as the single delegated exception.
 - Every creation and rename writes an audit record — actor, timestamp, parent, source (`cli`, `ui`,
   automation) and the resulting bot name — and the owner can read the audit trail.
-- Status: **in progress**.
+- Status: **done** — PR [#3](https://github.com/onezion12344/orca/pull/3), commit `da56c5d9f3b`.
 
 ### 3. Auto-continue a turn cut off by a runtime restart, then drain queued messages
 
@@ -48,7 +60,7 @@ Upstream [stablyai/orca#57713](https://github.com/stablyai/orca/issues/57713).
 - On reconnect the phone continues the latest interrupted turn once when the host recorded a host-side
   stop (`crash`, `reboot`, `update`, never `quit`), then the offline queue drains in order. A person's
   Stop, a newer message, or an earlier Continue attempt still wins; Continue is retried only by hand.
-- Status: **in progress**.
+- Status: **done** — PR [#4](https://github.com/onezion12344/orca/pull/4), commit `4561da95057`.
 
 ### 4. Recover a post-turn hang where an accepted send never starts
 
@@ -63,12 +75,10 @@ Upstream [stablyai/orca#46474](https://github.com/stablyai/orca/issues/46474).
 - Orca now watches a chat that owes a send, has no live turn and no activity for 30 s: it settles
   the unstarted send, returns a queued card to the queue (once), restarts the wedged child, and
   drains the queue in order. A live or streaming turn is never touched.
-- Status: **in progress**.
+- Status: **done** — PR [#5](https://github.com/onezion12344/orca/pull/5), commit `8e87ba6fde7`.
 
-## More owner ideas
+### 5. Fork workflow docs
 
-<!-- Add new ideas here, one `###` heading each, with status and a link to the doc or issue. -->
+Document the fork's branch, review and upstream-merge rules in `docs/fork-workflow.md`.
 
-## Done
-
-<!-- Move finished entries here with the PR link. -->
+- Status: **done** — PR [#2](https://github.com/onezion12344/orca/pull/2), commit `5a9b1484f57`.
