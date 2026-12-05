@@ -9,7 +9,7 @@ export type ServeSignalSource = {
 
 export function registerServeSignalHandlers(
   signalSource: ServeSignalSource,
-  quitApplication: () => void
+  quitApplication: SignalListener
 ): void {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     // After ready, remove every listener to release Node's handle, then re-add so Node reclaims signals Electron replaced.

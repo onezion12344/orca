@@ -28,24 +28,39 @@ describe('useMobileNativeChatOfflineQueue', () => {
   let releasePending: (() => void) | null = null
   let pendingSend: Promise<boolean> | null = null
 
-  function Harness({ lock, send }: { lock: MobileNativeChatInputLockReason | null; send: Send }) {
+  function Harness({
+    lock,
+    send,
+    autoResuming = false
+  }: {
+    lock: MobileNativeChatInputLockReason | null
+    send: Send
+    autoResuming?: boolean
+  }) {
     queue = useMobileNativeChatOfflineQueue({
       scope: SCOPE,
       inputLockReason: lock,
       held: false,
+      autoResuming,
       send
     })
     return null
   }
 
-  async function mount(lock: MobileNativeChatInputLockReason | null, send: Send): Promise<void> {
+  async function mount(
+    lock: MobileNativeChatInputLockReason | null,
+    send: Send,
+    autoResuming = false
+  ): Promise<void> {
     await act(async () => {
-      renderer = create(createElement(Harness, { lock, send }))
+      renderer = create(createElement(Harness, { lock, send, autoResuming }))
     })
   }
 
-  async function reconnect(send: Send): Promise<void> {
-    await act(async () => renderer?.update(createElement(Harness, { lock: null, send })))
+  async function reconnect(send: Send, autoResuming = false): Promise<void> {
+    await act(async () =>
+      renderer?.update(createElement(Harness, { lock: null, send, autoResuming }))
+    )
   }
 
   afterEach(async () => {
@@ -165,5 +180,51 @@ describe('useMobileNativeChatOfflineQueue', () => {
     expect(
       readMobileNativeChatOfflineSends(SCOPE).map(({ text, paused }) => [text, paused])
     ).toEqual([['maybe landed', 'failed']])
+  })
+
+  it('holds queued messages while Continue resumes the cut, then drains them in order', async () => {
+    const send = vi.fn<Send>().mockResolvedValue(true)
+    await mount('disconnected', send)
+    await act(async () => {
+      await queue?.send('first')
+      await queue?.send('second')
+    })
+
+    // Reconnected, but the interrupted turn is still being continued.
+    await reconnect(send, true)
+    expect(send).not.toHaveBeenCalled()
+    expect(readMobileNativeChatOfflineSends(SCOPE).map(({ text }) => text)).toEqual([
+      'first',
+      'second'
+    ])
+
+    // A new tap while the turn resumes joins the back of the queue instead of racing Continue.
+    await act(async () => {
+      await queue?.send('third')
+    })
+    expect(send).not.toHaveBeenCalled()
+
+    await act(async () =>
+      renderer?.update(createElement(Harness, { lock: null, send, autoResuming: false }))
+    )
+
+    expect(send.mock.calls.map(([text]) => text)).toEqual(['first', 'second', 'third'])
+    expect(readMobileNativeChatOfflineSends(SCOPE)).toEqual([])
+  })
+
+  it('queues a tap made while Continue resumes instead of racing it', async () => {
+    const send = vi.fn<Send>().mockResolvedValue(true)
+    await mount(null, send, true)
+
+    await act(async () => {
+      await queue?.send('typed')
+    })
+    expect(send).not.toHaveBeenCalled()
+    expect(readMobileNativeChatOfflineSends(SCOPE).map(({ text }) => text)).toEqual(['typed'])
+
+    await act(async () =>
+      renderer?.update(createElement(Harness, { lock: null, send, autoResuming: false }))
+    )
+    expect(send.mock.calls.map(([text]) => text)).toEqual(['typed'])
   })
 })

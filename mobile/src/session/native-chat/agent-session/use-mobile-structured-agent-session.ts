@@ -296,7 +296,7 @@ export function useMobileStructuredAgentSession(
     commandRefusalCauses,
     backgroundTasks,
     interruptedContinue: useMobileStructuredInterruptedContinue(
-      { client, sessionId, sessionKey, hostSupport, ...state },
+      { client, sessionId, sessionKey, hostSupport, connected, ...state },
       isWorking || queueSendsNext
     ),
     threadGoal: goal.threadGoal,

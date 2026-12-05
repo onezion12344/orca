@@ -50,6 +50,11 @@ describe('runtime ends across an OS reboot', () => {
         'quit-this-boot': {
           startedAt: BOOTED_AT + HOUR,
           end: { trigger: 'update', at: BOOTED_AT + 2 * HOUR }
+        },
+        // A host-stopped runtime is recorded as a reboot the client may continue by itself.
+        'host-stop': {
+          startedAt: BOOTED_AT + HOUR,
+          end: { trigger: 'reboot', at: BOOTED_AT + 2 * HOUR }
         }
       }),
       BOOTED_AT
@@ -60,7 +65,8 @@ describe('runtime ends across an OS reboot', () => {
       'unended-this-boot': 'crash',
       'shutdown-quit': 'reboot',
       'update-before-boot': 'update',
-      'quit-this-boot': 'update'
+      'quit-this-boot': 'update',
+      'host-stop': 'reboot'
     })
   })
 

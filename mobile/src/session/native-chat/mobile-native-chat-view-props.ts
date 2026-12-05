@@ -45,6 +45,8 @@ export type MobileNativeChatViewProps = MobileNativeChatSendProps &
     canStop?: boolean
     awaitingInput?: NativeChatAwaitingInput | null
     structuredActivityUi?: boolean
+    /** Auto-Continue is resuming a host-restart cut: queued sends wait, then drain in order. */
+    autoContinuing?: boolean
     turnIndicator?: NativeChatLiveTurnIndicator | null
     workingStartedAt?: number | null
     settledTurns?: NativeChatSettledTurns | null

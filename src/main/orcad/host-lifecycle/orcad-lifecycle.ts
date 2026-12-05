@@ -91,7 +91,8 @@ export function installOrcadShutdownSignals(
       return false
     }
     stopping = true
-    markHostShuttingDown()
+    // SIGTERM is the host stopping/restarting the unit (an OOM child stops it too), not a person quit.
+    markHostShuttingDown(signal)
     void worktreeRemovalLifetime.close().catch(() => {})
     holdOrcadTerminalAdmissionUntilExit()
     exitCode = stoppedExitCode

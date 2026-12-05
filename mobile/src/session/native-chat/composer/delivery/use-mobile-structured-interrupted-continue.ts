@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AgentJournalRenderItem,
   AgentJournalSubmission
@@ -11,6 +11,7 @@ import {
   nativeChatInterruptedContinueAccepted,
   type NativeChatInterruptedContinueAttempt
 } from '../../../../../../src/shared/native-chat/transcript/continuation/native-chat-interrupted-continue'
+import { nativeChatOrcaStopAutoContinue } from '../../../../../../src/shared/native-chat/transcript/continuation/native-chat-orca-stop-auto-continue'
 import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
 import { callAgentSession } from '../../agent-session/mobile-structured-agent-session-rpc'
 import { useRouteRelaysCapability } from '../../../../worktree/execution-hosts/workspace-server-context'
@@ -23,6 +24,8 @@ export type MobileStructuredInterruptedContinue = {
   continueNow: () => void
   failed: boolean
   dismissFailure: () => void
+  /** A Continue this client asked for is in flight, or one is about to be: queued sends wait. */
+  autoContinuing: boolean
 }
 
 // Desktop's Continue on an Orca-stopped turn; the host rechecks the cut before it sends anything.
@@ -33,6 +36,8 @@ export function useMobileStructuredInterruptedContinue(
     /** Separates sessions so a late answer cannot mark another chat's cut. */
     sessionKey: string
     hostSupport: StructuredAgentSessionHostSupport | null
+    /** A host-restart cut is continued by itself only after the chat is reachable again. */
+    connected: boolean
     items: readonly AgentJournalRenderItem[]
     submissions: readonly AgentJournalSubmission[]
   },
@@ -72,29 +77,90 @@ export function useMobileStructuredInterruptedContinue(
       ),
     [sessionKey]
   )
-  const continueNow = useCallback(() => {
-    if (offeredTurnItemId === null || !client || !sessionId) {
+  const [continued, setContinued] = useState<{
+    sessionKey: string
+    attempted: string | null
+    resuming: boolean
+  }>({ sessionKey, attempted: null, resuming: false })
+  const attemptedTurnItemId = continued.sessionKey === sessionKey ? continued.attempted : null
+  const resuming = continued.sessionKey === sessionKey ? continued.resuming : false
+  // A chat that dropped and came back since the cut: only then is the runtime reachable again.
+  const outages = useRef(new Set<string>())
+  useEffect(() => {
+    if (!input.connected) {
+      outages.current.add(sessionKey)
+    }
+  }, [input.connected, sessionKey])
+  const sawOutage = outages.current.has(sessionKey)
+  const startContinue = useCallback(
+    (turnItemId: string) => {
+      if (!client || !sessionId) {
+        return
+      }
+      setHeld({ sessionKey, attempt: { asked: turnItemId, failedOn: null } })
+      setContinued({ sessionKey, attempted: turnItemId, resuming: true })
+      void nativeChatInterruptedContinueAccepted(
+        callAgentSession<{ outcome?: string }>(client, 'agentSession.continueInterrupted', {
+          sessionId,
+          turnItemId
+        })
+      )
+        .then((accepted) => {
+          if (!accepted) {
+            updateAttempt((current) => failNativeChatInterruptedContinue(current, turnItemId))
+          }
+        })
+        .finally(() => {
+          setContinued((current) =>
+            current.sessionKey === sessionKey ? { ...current, resuming: false } : current
+          )
+        })
+    },
+    [client, sessionId, sessionKey, updateAttempt]
+  )
+  // The turn a host restart cut, once, after the chat is back; the person's own quit never qualifies.
+  const autoContinue = nativeChatOrcaStopAutoContinue({
+    cut,
+    offeredTurnItemId,
+    reconnected: input.connected && sawOutage,
+    autoContinuedTurnItemId: attemptedTurnItemId
+  })
+  const autoStartable = client !== null && sessionId !== null
+  useEffect(() => {
+    if (autoContinue === null || !autoStartable) {
       return
     }
-    const turnItemId = offeredTurnItemId
-    setHeld({ sessionKey, attempt: { asked: turnItemId, failedOn: null } })
-    void nativeChatInterruptedContinueAccepted(
-      callAgentSession<{ outcome?: string }>(client, 'agentSession.continueInterrupted', {
-        sessionId,
-        turnItemId
-      })
-    ).then((accepted) => {
-      if (!accepted) {
-        updateAttempt((current) => failNativeChatInterruptedContinue(current, turnItemId))
-      }
-    })
-  }, [offeredTurnItemId, client, sessionId, sessionKey, updateAttempt])
+    outages.current.delete(sessionKey)
+    startContinue(autoContinue)
+  }, [autoContinue, autoStartable, sessionKey, startContinue])
+  const continueNow = useCallback(() => {
+    if (offeredTurnItemId === null) {
+      return
+    }
+    startContinue(offeredTurnItemId)
+  }, [offeredTurnItemId, startContinue])
   const dismissFailure = useCallback(
     () => updateAttempt((current) => ({ ...current, failedOn: null })),
     [updateAttempt]
   )
   return useMemo(
-    () => ({ continueAvailable, offeredTurnItemId, continueNow, failed, dismissFailure }),
-    [continueAvailable, offeredTurnItemId, continueNow, failed, dismissFailure]
+    () => ({
+      continueAvailable,
+      offeredTurnItemId,
+      continueNow,
+      failed,
+      dismissFailure,
+      autoContinuing: resuming || (autoStartable && autoContinue !== null)
+    }),
+    [
+      continueAvailable,
+      offeredTurnItemId,
+      continueNow,
+      failed,
+      dismissFailure,
+      resuming,
+      autoStartable,
+      autoContinue
+    ]
   )
 }
