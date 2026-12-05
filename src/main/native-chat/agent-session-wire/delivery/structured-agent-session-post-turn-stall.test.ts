@@ -83,13 +83,13 @@ it('resumes a card-backed send once, then spends its repeat', () => {
   ).toBe(false)
 })
 
-it('never resumes an unproven send or a direct send without a card', () => {
+it('ignores sends without the provider proof that it queued them', () => {
   const card = send('stuck', { queuedMessageId: 'card-1' })
   expect(
     postTurnStallCandidates(
       facts({ submissions: [card], unstarted: states([['stuck', 'unknown']]) })
-    )?.[0]?.resume
-  ).toBe(false)
+    )
+  ).toBeNull()
   expect(postTurnStallCandidates(facts())?.[0]?.resume).toBe(false)
 })
 

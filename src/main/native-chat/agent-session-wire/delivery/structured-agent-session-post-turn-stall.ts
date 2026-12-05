@@ -66,15 +66,13 @@ function postTurnStallCandidatesFor(
         send.handoverRecorded === true &&
         send.handedOverAt !== undefined &&
         facts.now - send.handedOverAt >= facts.stallMs &&
-        unstarted.has(send.clientMessageId)
+        unstarted.get(send.clientMessageId) === 'queued'
     )
     .sort((left, right) => (left.handedOverAt ?? 0) - (right.handedOverAt ?? 0))
     .map((send) => ({
       clientMessageId: send.clientMessageId,
       resume:
-        unstarted.get(send.clientMessageId) === 'queued' &&
-        send.queuedMessageId !== undefined &&
-        !facts.resumedCards.has(send.queuedMessageId),
+        send.queuedMessageId !== undefined && !facts.resumedCards.has(send.queuedMessageId),
       queuedMessageId: send.queuedMessageId ?? null
     }))
   return candidates.length > 0 ? candidates : null
