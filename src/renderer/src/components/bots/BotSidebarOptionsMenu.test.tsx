@@ -23,9 +23,11 @@ vi.mock('@/components/sidebar/worktree-list/controls/FilterToggleRow', () => ({
   FilterToggleRow: () => null
 }))
 vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuLabel: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   DropdownMenuSeparator: () => null
 }))
+vi.mock('./BotListGroupsDialog', () => ({ BotListGroupsDialog: () => null }))
 
 // A sentinel catalog stands in for the real one, so only the switch is under test, not its copy.
 beforeAll(() => {

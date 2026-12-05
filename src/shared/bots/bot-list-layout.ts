@@ -35,14 +35,17 @@ export function normalizeBotListGroupName(value: string): string {
   return value.trim().slice(0, BOT_LIST_GROUP_NAME_MAX_LENGTH)
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 function stringOrNull(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null
 }
 
 /** Saved or relayed layout, any missing or unknown field read as its default. */
 export function normalizeBotListLayout(value: unknown): BotListLayout {
-  const saved: Record<string, unknown> =
-    typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  const saved = isRecord(value) ? value : {}
   const groups: BotListGroup[] = []
   const seenGroupIds = new Set<string>()
   if (Array.isArray(saved.groups)) {
@@ -50,17 +53,16 @@ export function normalizeBotListLayout(value: unknown): BotListLayout {
       if (groups.length >= BOT_LIST_GROUPS_MAX) {
         break
       }
-      if (typeof item !== 'object' || item === null) {
+      if (!isRecord(item)) {
         continue
       }
-      const group = item as Record<string, unknown>
-      const id = stringOrNull(group.id)
-      const name = typeof group.name === 'string' ? normalizeBotListGroupName(group.name) : ''
+      const id = stringOrNull(item.id)
+      const name = typeof item.name === 'string' ? normalizeBotListGroupName(item.name) : ''
       if (!id || !name || seenGroupIds.has(id)) {
         continue
       }
       seenGroupIds.add(id)
-      groups.push({ id, name, collapsed: group.collapsed === true })
+      groups.push({ id, name, collapsed: item.collapsed === true })
     }
   }
   const groupIds = new Set(groups.map((group) => group.id))

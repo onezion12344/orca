@@ -114,10 +114,7 @@ describe('Bot list layout projection', () => {
     expect(shown.ungrouped.map((entry) => entry.id)).toEqual(['local/room', 'local/b'])
     expect(
       shown.groups.map(({ group, entries: members }) => [group.name, members.map((e) => e.id)])
-    ).toEqual([
-      ['Academic', ['local/a']],
-      ['Ops', []]
-    ])
+    ).toEqual([['Academic', ['local/a']], ['Ops', []]])
     expect(shown.hidden).toEqual([])
 
     const revealing = projectBotListEntries(entries, setBotListShowHidden(layout, true))
