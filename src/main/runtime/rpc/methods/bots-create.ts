@@ -100,7 +100,9 @@ export const BOT_CREATE_METHOD = defineMethod({
           // Already created from this card (another window, or Create and Edit at once): that bot,
           // with no second first turn.
           if (!made.bot) {
-            throw new InvalidArgumentError('A bot was already created from that card, then deleted.')
+            throw new InvalidArgumentError(
+              'A bot was already created from that card, then deleted.'
+            )
           }
           return { bot: made.bot }
         }
