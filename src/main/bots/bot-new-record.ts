@@ -16,7 +16,8 @@ function importedFrom({
 
 export function newBotRecord(
   input: BotCreateParams,
-  now: number
+  now: number,
+  parentChain?: readonly string[]
 ): Omit<Bot, 'folder' | 'folderWorkspaceId'> {
   return {
     id: randomUUID(),
@@ -35,6 +36,8 @@ export function newBotRecord(
     chatSessionId: null,
     firstRun: true,
     ...(input.importFrom ? { importedFrom: importedFrom(input.importFrom) } : {}),
+    ...(input.parentBotId ? { parentBotId: input.parentBotId } : {}),
+    ...(parentChain ? { parentChain: [...parentChain] } : {}),
     linear: null,
     github: null,
     createdAt: now,

@@ -51,6 +51,7 @@ import { normalizeNewTabMenuLayout } from '../../../../shared/new-tab-menu/new-t
 import { hostNativeChatDefaults } from '../../../../shared/native-chat/settings/native-chat-providers'
 import { projectSourceControlLaunchRecipes } from './runtime-client-source-control-ai-projection'
 import { projectHostOwnedSettings } from '../../../../shared/settings/host-owned-settings'
+import { botCreatePolicyOf } from '../../../../shared/bots/bot-create-policy'
 
 /** Which Orca cloud services this host registered; headless hosts register none. */
 export type RuntimeSharingServicePresence = {
@@ -89,6 +90,7 @@ export class RuntimeClientSettingsController {
       agentDefaultEnv: launchProfile.agentDefaultEnv,
       agentStatusHooksEnabled: settings.agentStatusHooksEnabled !== false,
       claudeSubagentNavigationEnabled: settings.claudeSubagentNavigationEnabled !== false,
+      botCreatePolicy: botCreatePolicyOf(settings),
       // Mobile honors this Copy option; absence from older hosts means on (#19770).
       terminalCopyTrimsGutter: settings.terminalCopyTrimsGutter !== false,
       // Phones size their terminal scrollback and word selection the way this desktop's terminals do.

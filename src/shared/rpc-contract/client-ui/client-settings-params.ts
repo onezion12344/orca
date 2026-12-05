@@ -17,6 +17,7 @@ import { WorkspaceCleanupRulesParam } from '../workspace-cleanup/workspace-clean
 import { AGENT_CHAT_PERMISSION_MODES } from '../../agent-launch/permissions/agent-chat-permission-mode'
 import { PR_AUTO_REFRESH_CADENCES } from '../../source-control/hosted-review/review-refresh-policy'
 import { HOST_OWNED_SETTING_UPDATE_SHAPE } from '../../settings/host-owned-settings'
+import { BOT_CREATE_POLICIES } from '../../bots/bot-create-policy'
 
 export const TaskProviderParam = lazyZodSchema(() =>
   z.custom<TaskProvider>(isTaskProvider, {
@@ -149,6 +150,8 @@ export const SettingsUpdate = lazyZodSchema(() =>
       worktreeCardDetailsRow: z.boolean().optional(),
       /** The host-side switch for bots, so a headless server can turn them on. */
       botsEnabled: z.boolean().optional(),
+      /** Whether a bot may create a bot under its own subtree; off, only the owner creates one, from a card. */
+      botCreatePolicy: z.enum(BOT_CREATE_POLICIES).optional(),
       artifactSharingEnabled: z.boolean().optional(),
       agentStatusHooksEnabled: z.boolean().optional(),
       agentHookConsent: z

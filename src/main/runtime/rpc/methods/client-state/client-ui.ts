@@ -116,7 +116,7 @@ export const CLIENT_UI_METHODS = [
       ) {
         throw new InvalidArgumentError('Change artifact publishing from the Orca desktop app.')
       }
-      if (params.botsEnabled !== undefined) {
+      if (params.botsEnabled !== undefined || params.botCreatePolicy !== undefined) {
         assertTeamAllowsBots()
       }
       return {

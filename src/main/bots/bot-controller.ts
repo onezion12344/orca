@@ -35,6 +35,11 @@ import {
 } from './bot-avatar-revision'
 import { makeBotsHome } from './bot-home-workspace'
 import { newBotRecord } from './bot-new-record'
+import {
+  botCreatePolicyOf,
+  botParentChain,
+  type BotCreatePolicy
+} from '../../shared/bots/bot-create-policy'
 import type { FolderWorkspace } from '../../shared/folder-workspaces/folder-workspace-types'
 
 /** Where a new bot came from, kept on its record. */
@@ -91,6 +96,11 @@ export class BotController {
 
   assertEnabled(): void {
     assertHostBotsEnabled(this.deps.getStore()?.getSettings())
+  }
+
+  /** The owner's policy for a bot creating a bot; off unless they turned it on. */
+  botCreatePolicy(): BotCreatePolicy {
+    return botCreatePolicyOf(this.deps.getStore()?.getSettings())
   }
 
   list(): Bot[] {
@@ -176,7 +186,16 @@ export class BotController {
     origin: BotOrigin = {}
   ): Promise<Bot> {
     const name = freeBotName(store.getBots(), input.name)
-    const draft = { ...newBotRecord({ ...input, name }, Date.now()), ...origin }
+    const parentChain = input.parentBotId
+      ? botParentChain(store.getBots(), input.parentBotId)
+      : null
+    if (input.parentBotId && !parentChain) {
+      throw new Error('bot_parent_not_found')
+    }
+    const draft = {
+      ...newBotRecord({ ...input, name }, Date.now(), parentChain?.map((entry) => entry.id)),
+      ...origin
+    }
     const bot: Bot = {
       ...draft,
       ...(await makeBotsHome(

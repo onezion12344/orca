@@ -9,51 +9,108 @@ import { createBotFromShare } from '../../../bots/sharing/bot-share-create'
 import { botTemplateCreation, createBotFromTemplate } from '../../../bots/bot-template-create'
 import { botShareCreateDeps } from './bots-share-create-deps'
 import { defineMethod, InvalidArgumentError } from '../core'
+import { botOfSession } from '../../../bots/bot-session-tabs'
+import { botDirectCreateCheck } from '../../../../shared/bots/bot-create-policy'
+import { recordBotCreation } from '../../../bots/bot-creation-audit'
 
 export const BOT_CREATE_METHOD = defineMethod({
   name: 'bots.create',
   permission: 'workspace',
   params: BotCreate,
   handler: async (
-    { handOff, takingOver, fromOffer, fromShare, fromTemplate, ...params },
+    {
+      handOff,
+      takingOver,
+      fromOffer,
+      fromShare,
+      fromTemplate,
+      callerSessionId,
+      under,
+      ...params
+    },
     context
   ) => {
     const { runtime } = context
     runtime.bots.assertEnabled()
-    // A bot proposes new bots (`bot create --offer`); only its owner creates one, in Orca.
-    ownerOnly(
-      context,
-      'A bot can’t create a bot. Propose one with `orca bot create --offer`; your owner creates it from the card.'
-    )
     let bot
-    if (fromShare) {
-      bot = await createBotFromShare(botShareCreateDeps(runtime), { ...params, fromShare })
-    } else if (fromOffer) {
-      if (!runtime.bots.list().some((entry) => entry.id === fromOffer.botId)) {
-        throw new InvalidArgumentError('The bot that proposed this bot is gone.')
+    if (callerSessionId !== undefined) {
+      if (fromShare || fromOffer || fromTemplate || handOff || takingOver || params.importFrom) {
+        throw new InvalidArgumentError(
+          'A bot creates a bot from a name and purpose only; cards, templates, shared bots, imports and handed workspaces are your owner’s.'
+        )
       }
-      // A template offer is still made once per card, its package installed in that same step.
-      const template = fromTemplate
-        ? botTemplateCreation(botShareCreateDeps(runtime), { ...params, fromTemplate })
-        : null
-      const made = await runtime.bots.createFromOffer(
-        { ...(template?.params ?? params), fromOffer },
-        template?.origin,
-        template?.finish
+      // A session id names a chat only on its own host.
+      const callerBot =
+        context.pairedDeviceId === undefined ? botOfSession(runtime.bots, callerSessionId) : null
+      if (!callerBot) {
+        throw new InvalidArgumentError("Run this from a bot's chat.")
+      }
+      const scope = botDirectCreateCheck(
+        runtime.bots.list(),
+        callerBot.id,
+        { botCreatePolicy: runtime.bots.botCreatePolicy() },
+        under
       )
-      if (made.existing) {
-        // Already created from this card (another window, or Create and Edit at once): that bot,
-        // with no second first turn.
-        if (!made.bot) {
-          throw new InvalidArgumentError('A bot was already created from that card, then deleted.')
-        }
-        return { bot: made.bot }
+      if (!scope.ok) {
+        throw new InvalidArgumentError(scope.refusal)
       }
-      bot = made.bot!
-    } else if (fromTemplate) {
-      bot = await createBotFromTemplate(botShareCreateDeps(runtime), { ...params, fromTemplate })
+      bot = await runtime.bots.create({ ...params, parentBotId: scope.parent.id })
+      try {
+        await recordBotCreation({
+          ts: Date.now(),
+          event: 'bot-created-by-bot',
+          actorBotId: callerBot.id,
+          actorBotName: callerBot.name,
+          newBotId: bot.id,
+          newBotName: bot.name,
+          parentBotId: scope.parent.id,
+          parentChain: scope.parentChain,
+          policy: 'under-parent',
+          callerSessionId
+        })
+      } catch (error) {
+        console.error('[bots] could not write the bot-creation audit record', error)
+      }
     } else {
-      bot = await runtime.bots.create(params)
+      if (under !== undefined) {
+        throw new InvalidArgumentError(
+          '--under is a bot’s scoped create; run it from a bot’s chat.'
+        )
+      }
+      // A bot proposes new bots (`bot create --offer`); only its owner creates one, in Orca.
+      ownerOnly(
+        context,
+        'A bot can’t create a bot. Propose one with `orca bot create --offer`; your owner creates it from the card.'
+      )
+      if (fromShare) {
+        bot = await createBotFromShare(botShareCreateDeps(runtime), { ...params, fromShare })
+      } else if (fromOffer) {
+        if (!runtime.bots.list().some((entry) => entry.id === fromOffer.botId)) {
+          throw new InvalidArgumentError('The bot that proposed this bot is gone.')
+        }
+        // A template offer is still made once per card, its package installed in that same step.
+        const template = fromTemplate
+          ? botTemplateCreation(botShareCreateDeps(runtime), { ...params, fromTemplate })
+          : null
+        const made = await runtime.bots.createFromOffer(
+          { ...(template?.params ?? params), fromOffer },
+          template?.origin,
+          template?.finish
+        )
+        if (made.existing) {
+          // Already created from this card (another window, or Create and Edit at once): that bot,
+          // with no second first turn.
+          if (!made.bot) {
+            throw new InvalidArgumentError('A bot was already created from that card, then deleted.')
+          }
+          return { bot: made.bot }
+        }
+        bot = made.bot!
+      } else if (fromTemplate) {
+        bot = await createBotFromTemplate(botShareCreateDeps(runtime), { ...params, fromTemplate })
+      } else {
+        bot = await runtime.bots.create(params)
+      }
     }
     // Made in Hand to bot: its first turn is the hand-over, once the workspace is under its home.
     if (takingOver) {

@@ -256,6 +256,10 @@ export const BotSchema = lazyZodSchema(() =>
     sharedFrom: BotSharedFromSchema.optional().catch(undefined),
     /** The built-in template it was made from. */
     templateId: z.string().max(64).optional().catch(undefined),
+    /** The bot this one was created under (`orca bot create --under`); absent for a bot its owner made. */
+    parentBotId: z.string().min(1).optional().catch(undefined),
+    /** Its parent's own chain, root first and the parent last, as it was at create; absent for an owner-made bot. Older hosts drop it. */
+    parentChain: z.array(z.string().min(1)).max(64).optional().catch(undefined),
     createdAt: z.number(),
     updatedAt: z.number()
   })
