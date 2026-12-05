@@ -37,6 +37,7 @@ import type { WorkspaceStatusDefinition } from '../worktree/types'
 import type { PersistedAutomationHostFilter } from '../automations/ownership/automation-host-filter'
 import type { PendingRuntimeRepoRemoval } from '../remote-runtime/host-catalog/pending-runtime-repo-removal'
 import type { BotSidebarView } from '../bots/bot-sidebar-view'
+import type { BotListLayout } from '../bots/bot-list-layout'
 
 export type PersistedUIState = {
   gitGraphFiltersByWorktree?: Record<string, GitHistoryRefs>
@@ -116,6 +117,8 @@ export type PersistedUIState = {
   botSidebarView?: BotSidebarView
   /** The Bots section's host filter; null means all hosts. Separate from the projects' and Agents'. */
   botsVisibleHostIds?: VisibleWorkspaceHostIds
+  /** The Bots section's sidebar groups, folds and hidden bots. Absent means none and none hidden. */
+  botListLayout?: BotListLayout
   /** A bot chat's manual fold in Activity and the sidebar, by `botChatFoldKey`. Absent means none. */
   botChatFolds?: Record<string, BotChatFold>
   /** Activity's per-item read/clear/unread marks on bots' Needs you items, keyed host\0bot\0uid; this device's own. */

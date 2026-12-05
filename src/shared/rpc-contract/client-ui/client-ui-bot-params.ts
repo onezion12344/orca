@@ -12,6 +12,26 @@ export const BotSidebarViewParam = lazyZodSchema(() =>
   })
 )
 
+/** `botListLayout` in ui.set: the Bots section's sidebar-only groups, folds and hidden bots. */
+export const BotListLayoutParam = lazyZodSchema(() =>
+  z.object({
+    groups: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          name: z.string().min(1),
+          // Optional: a client from before folds sends none.
+          collapsed: z.boolean().optional()
+        })
+      )
+      .max(50),
+    // Optional: a client from before groups sends neither.
+    botGroups: z.record(z.string(), z.string()).optional(),
+    hiddenBotKeys: z.array(z.string()).optional(),
+    showHidden: z.boolean().optional()
+  })
+)
+
 /** `botItemActivityMarks` in ui.set: Activity's per-item marks, in each bot's event-id space. */
 export const BotItemActivityMarksParam = lazyZodSchema(() =>
   z.record(

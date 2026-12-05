@@ -20,6 +20,9 @@ import {
   getActiveSidebarWorkspaceId
 } from '../../../../shared/workspace/identity/workspace-scope'
 import { botGroupMemberBots } from '../../../../shared/bots/bot-sidebar-entries'
+import { listedBotListEntries } from '../../../../shared/bots/bot-list-layout'
+import { botListEntryIndexes, botListRowEntries, useBotListRows } from './bot-list-rows'
+import { BotListEmptyNote, BotListGroupRow, BotListHiddenRow } from './BotListGroupRow'
 import { botSidebarEntryKey, getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
 import { readBotHostState } from '@/lib/bot-catalog-snapshot'
 import { BotSidebarDragFrame, BotSidebarEntry, type BotSidebarEntryDrag } from './BotSidebarEntry'
@@ -90,8 +93,17 @@ export function SidebarBotsSection({
     () => getHostKeyedBotSidebarEntries(bots, groups, folderWorkspaces),
     [bots, groups, folderWorkspaces]
   )
+  const botListLayout = useAppStore((s) => s.botListLayout)
+  // Hidden bots stay out of the drawn list (and its preview) until Show hidden bots reveals them.
+  const listedSavedEntries = useMemo(
+    () => listedBotListEntries(savedEntries, botListLayout),
+    [savedEntries, botListLayout]
+  )
   // Compute home & worker statuses once and share across sorting and folded preview.
-  const savedHomes = useMemo(() => savedEntries.map((entry) => entry.home), [savedEntries])
+  const savedHomes = useMemo(
+    () => listedSavedEntries.map((entry) => entry.home),
+    [listedSavedEntries]
+  )
   const savedHomeWorkers = useBotHomeWorkers(savedHomes)
   const homeWorkersByHostIdentity = useMemo(
     () =>
@@ -104,8 +116,8 @@ export function SidebarBotsSection({
     [savedHomes, savedHomeWorkers]
   )
   const savedRows = useMemo(
-    () => savedEntries.flatMap((entry) => (entry.kind === 'bot' ? [entry] : [])),
-    [savedEntries]
+    () => listedSavedEntries.flatMap((entry) => (entry.kind === 'bot' ? [entry] : [])),
+    [listedSavedEntries]
   )
   const savedFacts = useBotPreviewFacts(savedRows, homeWorkersByHostIdentity)
   // Hide sleeping bots keeps the open bot, as the projects' Hide sleeping keeps the open workspace.
@@ -125,7 +137,11 @@ export function SidebarBotsSection({
       ),
     [savedFacts, activeWorkspaceId, homeWorkersByHostIdentity]
   )
-  const entries = useBotSidebarArrangement(savedEntries, savedHomeWorkers, asleepIds)
+  const entries = useBotSidebarArrangement(listedSavedEntries, savedHomeWorkers, asleepIds)
+  const rows = useBotListRows(entries, botListLayout)
+  // Entries in the order they are drawn, for drag order and each row's index.
+  const listedEntries = useMemo(() => botListRowEntries(rows), [rows])
+  const entryIndexById = useMemo(() => botListEntryIndexes(listedEntries), [listedEntries])
   const listRef = useRef<HTMLDivElement>(null)
   // Search shows the list in place and nothing drags while it is open. Its toggle lives only in the
   // unfolded header, so a search always starts unfolded.
@@ -142,7 +158,7 @@ export function SidebarBotsSection({
   if (collapsed && newMenuOpen) {
     setNewMenuOpen(false)
   }
-  const collapseAll = useBotCollapseAll(entries, savedEntries)
+  const collapseAll = useBotCollapseAll(entries, listedSavedEntries)
   const facts = useMemo(() => {
     const factById = new Map(savedFacts.map((fact) => [botSidebarEntryKey(fact.bot), fact]))
     return entries.flatMap((entry) => factById.get(entry.id) ?? [])
@@ -150,14 +166,14 @@ export function SidebarBotsSection({
   const preview = summarizeBotPreview(facts)
   // Bots reorder through the project-group header drag: one root bucket, each bot's order saved on its host.
   const botIdsByBucket = useMemo(
-    () => new Map([[ROOT_PROJECT_GROUP_HEADER_BUCKET, entries.map(({ id }) => id)]]),
-    [entries]
+    () => new Map([[ROOT_PROJECT_GROUP_HEADER_BUCKET, listedEntries.map(({ id }) => id)]]),
+    [listedEntries]
   )
   const dragItemById = useMemo(
     () =>
       new Map<string, ProjectGroupHeaderDragItem>(
         // An entry never placed takes no order, so the first drop writes one for every entry.
-        entries.map((entry) => [
+        listedEntries.map((entry) => [
           entry.id,
           {
             parentGroupId: null,
@@ -165,11 +181,11 @@ export function SidebarBotsSection({
           }
         ])
       ),
-    [entries]
+    [listedEntries]
   )
   const commitOrder = useCallback(
     (id: string, sidebarOrder: number) => {
-      const entry = entries.find((candidate) => candidate.id === id)
+      const entry = listedEntries.find((candidate) => candidate.id === id)
       // A disconnected server's rows keep their place; a first drop doesn't write to them.
       if (
         !entry ||
@@ -186,7 +202,7 @@ export function SidebarBotsSection({
           : updateBot(entry.bot, { sidebarOrder })
       saved.catch((error: unknown) => toast.error(botErrorMessage(error)))
     },
-    [entries]
+    [listedEntries]
   )
   const drag = useFloatingProjectGroupHeaderDrag({
     sidebarProjectGroupHeaderIdsByBucket: botIdsByBucket,
@@ -195,7 +211,7 @@ export function SidebarBotsSection({
     getScrollContainer: () => listRef.current
   })
   const listShown = !collapsed && entries.length > 0
-  const reveal = useBotsSidebarReveal(listRef, listShown, savedEntries, search.endForReveal)
+  const reveal = useBotsSidebarReveal(listRef, listShown, listedSavedEntries, search.endForReveal)
   const handleRenameFromPreview = useCallback(
     (entryKey: string) => {
       setPendingRenameKey(entryKey)
@@ -303,28 +319,36 @@ export function SidebarBotsSection({
             data-bot-sidebar-list=""
             className={cn(
               'bot-sidebar-scrollbar relative flex min-h-0 flex-col overflow-y-auto overscroll-y-contain [overflow-anchor:none]',
-              entries.length > 0 && 'pb-1 px-1',
+              rows.length > 0 && 'pb-1 px-1',
               collapsed && 'hidden'
             )}
           >
             {/* A room kept after its last bot went still lists, so it can be opened or deleted. */}
-            {savedEntries.length > 0 && entries.length === 0 ? (
+            {savedEntries.length > 0 && rows.length === 0 ? (
               collapsed ? null : (
-                <div className="px-4 text-xs text-muted-foreground">
-                  {t('bots.options.noneMatch', 'No bots match these filters.')}
-                </div>
+                <BotListEmptyNote
+                  allHidden={botListLayout.hiddenBotKeys.length > 0 && !botListLayout.showHidden}
+                />
               )
-            ) : entries.length === 0 ? (
+            ) : rows.length === 0 ? (
               collapsed || cardHidden ? null : (
                 <SidebarBotsEmptyState onNewBot={openNewBot} />
               )
             ) : collapsed ? null : (
               <>
                 <BotSidebarVirtualRows
-                  entries={entries}
+                  entries={rows}
                   draggingId={drag.state.draggingGroupId}
                   revealId={pendingRenameKey ?? reveal.request?.target.entryKey}
-                  renderEntry={(entry, index) => {
+                  renderEntry={(row, rowIndex) => {
+                    if (row.kind === 'group') {
+                      return <BotListGroupRow group={row.group} count={row.count} />
+                    }
+                    if (row.kind === 'hidden') {
+                      return <BotListHiddenRow count={row.count} />
+                    }
+                    const entry = row.entry
+                    const index = entryIndexById.get(entry.id) ?? rowIndex
                     const entryDrag: BotSidebarEntryDrag | undefined = draggable
                       ? {
                           index,
