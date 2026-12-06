@@ -32,11 +32,17 @@ async function expectRefused(promise: Promise<void>): Promise<void> {
 
 describe('AgentChatConcurrencyGovernor', () => {
   it('off admits every launch and keeps no in-flight state', async () => {
-    const { governor } = harness({ limit: 0 })
+    const { governor, held } = harness({ limit: 0 })
+    const admitted: string[] = []
     for (let index = 0; index < 20; index += 1) {
-      await expect(governor.admit(`s${index}`)).resolves.toBeUndefined()
+      const sessionId = `s${index}`
+      admitted.push(sessionId)
+      await expect(governor.admit(sessionId)).resolves.toBeUndefined()
     }
-    // With no live session, a cap of one must still admit: off left nothing behind.
+    // If off had kept those admissions, their held leases would count against the cap below.
+    for (const sessionId of admitted) {
+      held.add(sessionId)
+    }
     governor.setLimit(() => 1)
     await expect(governor.admit('later')).resolves.toBeUndefined()
   })

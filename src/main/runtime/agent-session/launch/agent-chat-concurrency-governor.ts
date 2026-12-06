@@ -101,9 +101,7 @@ export function agentChatConcurrencyGovernorFor(
 /** A session whose process may still exist: a live owner, or a lease recovery has not resolved yet. */
 function sessionMayBeRunning(lease: AgentSessionLease): boolean {
   return (
-    agentSessionOwnerObservationIsLive(lease) ||
-    lease.unreconciled ||
-    lease.handoffStage !== null
+    agentSessionOwnerObservationIsLive(lease) || lease.unreconciled || lease.handoffStage !== null
   )
 }
 
