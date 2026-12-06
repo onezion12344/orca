@@ -1,9 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
-import {
-  webhookActorId,
-  webhookRuleId
-} from '../../shared/connector-webhook-contract'
+import { webhookActorId, webhookRuleId } from '../../shared/connector-webhook-contract'
 import type { Automation } from '../../shared/automations/automation-definition'
 import type { AutomationRunEvent } from '../../shared/automation-event-triggers'
 import { triggerRunEvent, runTriggerDelivery } from '../connector-cloud/connector-triggers'

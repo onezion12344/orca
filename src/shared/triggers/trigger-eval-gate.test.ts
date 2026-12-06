@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  evaluateTriggerGate,
-  triggerGateAllows,
-  triggerGateMode
-} from './trigger-eval-gate'
+import { evaluateTriggerGate, triggerGateAllows, triggerGateMode } from './trigger-eval-gate'
 
 const base = { allowlisted: false, addressesAgent: false, now: 1_000 }
 

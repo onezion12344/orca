@@ -17,7 +17,10 @@ export function openConnectorTriggerPipeline(userDataPath: string): TriggerPipel
       isAllowlisted: connectorTriggerAllowlisted
     })
   } catch (error) {
-    console.warn('[triggers] could not open the trigger ledger; inbound triggers run ungated', error)
+    console.warn(
+      '[triggers] could not open the trigger ledger; inbound triggers run ungated',
+      error
+    )
     return null
   }
 }

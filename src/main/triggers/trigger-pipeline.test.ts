@@ -104,10 +104,7 @@ describe('the trigger pipeline', () => {
   it('never executes a redelivered source event twice', async () => {
     const h = harness()
     await h.pipeline.intake(ENVELOPE, h.execute)
-    const again = await h.pipeline.intake(
-      { ...ENVELOPE, payload: { text: 'changed' } },
-      h.execute
-    )
+    const again = await h.pipeline.intake({ ...ENVELOPE, payload: { text: 'changed' } }, h.execute)
     expect(again).toMatchObject({ duplicate: true, executed: true })
     expect(again.trigger.payload).toEqual({ text: 'hi' })
     expect(h.calls).toHaveLength(1)
@@ -123,7 +120,11 @@ describe('the trigger pipeline', () => {
       expect(retried.trigger.attempts).toBe(attempt)
     }
     const exhausted = await h.pipeline.retry(first.trigger.id, h.execute)
-    expect(exhausted).toMatchObject({ executed: false, exhausted: true, refused: 'retry_exhausted' })
+    expect(exhausted).toMatchObject({
+      executed: false,
+      exhausted: true,
+      refused: 'retry_exhausted'
+    })
     expect(exhausted.trigger.status).toBe('exhausted')
     expect(h.calls).toHaveLength(DEFAULT_TRIGGER_MAX_ATTEMPTS)
   })

@@ -36,10 +36,7 @@ export function triggerAddressesAgent(source: TriggerSource, event: string): boo
   return TRIGGER_ADDRESSING_EVENTS[source]?.includes(event) ?? false
 }
 
-function actorOf(
-  delivery: ConnectorTriggerDelivery,
-  source: TriggerSource
-): TriggerActor {
+function actorOf(delivery: ConnectorTriggerDelivery, source: TriggerSource): TriggerActor {
   const actorId = delivery.event.actorId
   const name = delivery.event.actor ?? null
   if (source === 'webhook') {

@@ -102,7 +102,8 @@ export class TriggerPipeline {
   ): Promise<TriggerRunResult> {
     const now = this.now()
     if (trigger.attempts >= this.maxAttempts) {
-      const exhausted = trigger.status === 'exhausted' ? trigger : this.deps.ledger.markExhausted(trigger.id, now)
+      const exhausted =
+        trigger.status === 'exhausted' ? trigger : this.deps.ledger.markExhausted(trigger.id, now)
       return result(exhausted, { exhausted: true, refused: 'retry_exhausted' })
     }
     const evalResult =

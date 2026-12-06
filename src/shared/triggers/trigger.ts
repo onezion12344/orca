@@ -33,7 +33,12 @@ export type TriggerStatus = (typeof TRIGGER_STATUSES)[number]
 export const TRIGGER_ATTEMPT_STATUSES = ['blocked', 'skipped', 'failed', 'executed'] as const
 export type TriggerAttemptStatus = (typeof TRIGGER_ATTEMPT_STATUSES)[number]
 
-export const TRIGGER_EXECUTION_KINDS = ['automation_run', 'webhook_call', 'dispatch', 'item'] as const
+export const TRIGGER_EXECUTION_KINDS = [
+  'automation_run',
+  'webhook_call',
+  'dispatch',
+  'item'
+] as const
 export type TriggerExecutionKind = (typeof TRIGGER_EXECUTION_KINDS)[number]
 
 export type TriggerExecutionRef = {

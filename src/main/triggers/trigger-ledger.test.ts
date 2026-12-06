@@ -117,7 +117,12 @@ describe('the trigger ledger', () => {
       at: 2_000,
       status: 'blocked',
       reason: 'not_allowlisted_unaddressed',
-      eval: { ...EVAL, decision: 'would-block', reason: 'not_allowlisted_unaddressed', enforced: true },
+      eval: {
+        ...EVAL,
+        decision: 'would-block',
+        reason: 'not_allowlisted_unaddressed',
+        enforced: true
+      },
       execution: null
     })
     expect(ledger.list({ source: 'github' })).toHaveLength(1)

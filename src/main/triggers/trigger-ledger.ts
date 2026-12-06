@@ -221,7 +221,10 @@ export class TriggerLedger {
     const sql = `SELECT * FROM triggers${
       where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
     } ORDER BY received_at DESC, id LIMIT ?`
-    return this.db.prepare(sql).all(...bindings).map(triggerOf)
+    return this.db
+      .prepare(sql)
+      .all(...bindings)
+      .map(triggerOf)
   }
 
   attemptsOf(triggerId: string): TriggerAttempt[] {

@@ -18,10 +18,7 @@ import {
   connectorTriggerEnvelope,
   readConnectorTriggerPayload
 } from '../triggers/connector-trigger-source'
-import type {
-  TriggerExecutor,
-  TriggerPipeline
-} from '../triggers/trigger-pipeline'
+import type { TriggerExecutor, TriggerPipeline } from '../triggers/trigger-pipeline'
 
 type CloudRule = AutomationConnectorEventTrigger | AutomationWebhookTrigger
 
