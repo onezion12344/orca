@@ -14,6 +14,14 @@ import {
 } from '../../shared/automation-event-triggers'
 import { isGoogleTrigger } from '../../shared/automation-google-triggers'
 import { hookIdOfRule, webhookActorId } from '../../shared/connector-webhook-contract'
+import {
+  connectorTriggerEnvelope,
+  readConnectorTriggerPayload
+} from '../triggers/connector-trigger-source'
+import type {
+  TriggerExecutor,
+  TriggerPipeline
+} from '../triggers/trigger-pipeline'
 
 type CloudRule = AutomationConnectorEventTrigger | AutomationWebhookTrigger
 
@@ -147,16 +155,75 @@ export function triggerRunEvent(
 
 /** A trigger delivery's run: a hook's call through its ledger, any other event straight to its
  *  automation. False when no rule here takes it. */
+export type TriggerDeliveryDeps = {
+  automations: readonly Pick<Automation, 'id' | 'bot' | 'on'>[]
+  bots: readonly Pick<Bot, 'id'>[]
+  webhook: (delivery: TriggerDelivery, event: AutomationRunEvent) => boolean | Promise<boolean>
+  run: (automationId: string, event: AutomationRunEvent) => Promise<unknown>
+  /** When present, every inbound trigger delivery is recorded, gated and dispatched through here. */
+  triggers?: TriggerPipeline
+}
+
+function runIdOf(value: unknown): string | null {
+  return typeof value === 'object' &&
+    value !== null &&
+    'id' in value &&
+    typeof value.id === 'string'
+    ? value.id
+    : null
+}
+
+function connectorTriggerExecutor(
+  deps: Pick<TriggerDeliveryDeps, 'webhook' | 'run'>
+): TriggerExecutor {
+  return async (trigger) => {
+    const payload = readConnectorTriggerPayload(trigger)
+    if (!payload || !payload.event) {
+      return { kind: 'skipped', reason: 'no_rule' }
+    }
+    const { delivery, event } = payload
+    if (event.source === 'webhook') {
+      if (!(await deps.webhook(delivery, event))) {
+        return { kind: 'skipped', reason: 'webhook_refused' }
+      }
+      return {
+        kind: 'executed',
+        execution: {
+          kind: 'webhook_call',
+          id: event.webhook?.callId ?? event.key,
+          automationId: delivery.automationId
+        }
+      }
+    }
+    const runId = runIdOf(await deps.run(delivery.automationId, event))
+    if (!runId) {
+      return { kind: 'skipped', reason: 'automation_not_listening' }
+    }
+    return {
+      kind: 'executed',
+      execution: {
+        kind: 'automation_run',
+        id: runId,
+        automationId: delivery.automationId,
+        threadKey: trigger.threadKey
+      }
+    }
+  }
+}
+
 export async function runTriggerDelivery(
-  deps: {
-    automations: readonly Pick<Automation, 'id' | 'bot' | 'on'>[]
-    bots: readonly Pick<Bot, 'id'>[]
-    webhook: (delivery: TriggerDelivery, event: AutomationRunEvent) => boolean | Promise<boolean>
-    run: (automationId: string, event: AutomationRunEvent) => Promise<unknown>
-  },
+  deps: TriggerDeliveryDeps,
   delivery: TriggerDelivery
 ): Promise<boolean> {
   const event = triggerRunEvent(deps.automations, deps.bots, delivery)
+  if (deps.triggers) {
+    const envelope = connectorTriggerEnvelope(delivery, event, Date.now())
+    if (!envelope) {
+      return false
+    }
+    const outcome = await deps.triggers.intake(envelope, connectorTriggerExecutor(deps))
+    return outcome.executed
+  }
   if (!event) {
     return false
   }
