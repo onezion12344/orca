@@ -1,25 +1,27 @@
 import { agentSessionOwnerObservationIsLive } from '../../../../shared/agent-session/lifecycle/leases/agent-session-lease-adjudication'
+import type { AgentSessionLease } from '../../../../shared/agent-session/lifecycle/agent-session-record'
 import type { AgentSessionRecordStore } from '../records/agent-session-record-store'
-import { AgentSessionPreSpawnError } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter-errors'
-
-/** An admitted launch the store has not shown live by now is forgotten, so a failed spawn frees its slot. */
-const IN_FLIGHT_TTL_MS = 120_000
+import {
+  AgentSessionHostChatLimitError,
+  AgentSessionPreSpawnError
+} from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter-errors'
 
 export type AgentChatConcurrencyGovernorDeps = {
   /** The host's live-chat cap; 0 or less is off. */
   limit: () => number
-  liveSessionIds: () => ReadonlySet<string>
-  now?: () => number
+  /** Sessions that may already be running: live, unreconciled, or mid-handoff. */
+  occupiedSessionIds: () => ReadonlySet<string>
+  /** Sessions whose lease may still be held; a released one is gone. */
+  heldSessionIds: () => ReadonlySet<string>
 }
 
 /**
- * Opt-in cap on live agent chat sessions. A launch is admitted only while the count of live
- * sessions plus launches admitted but not yet live stays under the limit; the extra launch is
- * refused before any process starts rather than queued, so a start never hangs on a stop.
+ * Opt-in cap on live agent chat sessions. A launch is admitted only while the count of sessions
+ * that may be running plus launches admitted but not yet running stays under the limit; the extra
+ * launch is refused before any process starts rather than queued, so a start never hangs on a stop.
  */
 export class AgentChatConcurrencyGovernor {
-  private readonly inFlight = new Map<string, number>()
-  private queue: Promise<unknown> = Promise.resolve()
+  private readonly inFlight = new Set<string>()
 
   constructor(private deps: AgentChatConcurrencyGovernorDeps) {}
 
@@ -28,37 +30,38 @@ export class AgentChatConcurrencyGovernor {
   }
 
   /** Resolves when the launch may start; rejects with a pre-spawn error when it is over the cap. */
-  admit(sessionId: string): Promise<void> {
-    // Serialized so launches that start together cannot all pass the same count.
-    const next = this.queue.then(() => this.admitOnce(sessionId))
-    this.queue = next.catch(() => undefined)
-    return next
+  async admit(sessionId: string): Promise<void> {
+    this.admitOnce(sessionId)
   }
 
   private admitOnce(sessionId: string): void {
     const limit = this.deps.limit()
-    // Off keeps no state, so turning the cap on later counts only real live sessions.
+    // Off keeps no state, so turning the cap on later counts only real sessions.
     if (limit <= 0) {
       return
     }
-    const now = (this.deps.now ?? Date.now)()
-    const live = this.deps.liveSessionIds()
-    for (const [id, admittedAt] of this.inFlight) {
-      if (live.has(id) || now - admittedAt > IN_FLIGHT_TTL_MS) {
+    const occupied = this.deps.occupiedSessionIds()
+    const held = this.deps.heldSessionIds()
+    for (const id of this.inFlight) {
+      // An admitted launch stops being in flight once it is running or its lease is released.
+      if (id !== sessionId && (occupied.has(id) || !held.has(id))) {
         this.inFlight.delete(id)
       }
     }
-    const liveOthers = live.has(sessionId) ? live.size - 1 : live.size
-    const used = liveOthers + this.inFlight.size
+    // A relaunch must not count its own earlier attempt against itself.
+    const occupiedOthers = occupied.has(sessionId) ? occupied.size - 1 : occupied.size
+    const inFlightOthers = this.inFlight.size - (this.inFlight.has(sessionId) ? 1 : 0)
+    const used = occupiedOthers + inFlightOthers
     if (used >= limit) {
+      const chats = used === 1 ? 'agent chat' : 'agent chats'
       throw new AgentSessionPreSpawnError(
-        new Error(
-          `This computer is running ${used} agent chats, at its limit of ${limit}; stop one, or raise nativeChatMaxConcurrent.`
+        new AgentSessionHostChatLimitError(
+          `This computer is running ${used} ${chats}, at its limit of ${limit}; stop one, or raise nativeChatMaxConcurrent.`
         ),
         { reason: 'launchPreparationFailed' }
       )
     }
-    this.inFlight.set(sessionId, now)
+    this.inFlight.add(sessionId)
   }
 }
 
@@ -67,11 +70,11 @@ export function agentChatConcurrencyLimitFromEnv(
   env: NodeJS.ProcessEnv = process.env
 ): number | null {
   const raw = env.ORCA_NATIVE_CHAT_MAX_CONCURRENT
-  if (raw === undefined || raw.trim() === '') {
+  if (raw === undefined || !/^\d+$/.test(raw.trim())) {
     return null
   }
-  const value = Number(raw)
-  return Number.isSafeInteger(value) && value >= 0 ? value : null
+  const value = Number(raw.trim())
+  return Number.isSafeInteger(value) ? value : null
 }
 
 const governors = new WeakMap<AgentSessionRecordStore, AgentChatConcurrencyGovernor>()
@@ -88,16 +91,29 @@ export function agentChatConcurrencyGovernorFor(
   }
   const governor = new AgentChatConcurrencyGovernor({
     limit,
-    liveSessionIds: () => liveAgentChatSessionIds(store)
+    occupiedSessionIds: () => sessionIdsWhere(store, sessionMayBeRunning),
+    heldSessionIds: () => sessionIdsWhere(store, () => true)
   })
   governors.set(store, governor)
   return governor
 }
 
-function liveAgentChatSessionIds(store: AgentSessionRecordStore): ReadonlySet<string> {
+/** A session whose process may still exist: a live owner, or a lease recovery has not resolved yet. */
+function sessionMayBeRunning(lease: AgentSessionLease): boolean {
+  return (
+    agentSessionOwnerObservationIsLive(lease) ||
+    lease.unreconciled ||
+    lease.handoffStage !== null
+  )
+}
+
+function sessionIdsWhere(
+  store: AgentSessionRecordStore,
+  predicate: (lease: AgentSessionLease) => boolean
+): ReadonlySet<string> {
   const ids = new Set<string>()
   for (const record of store.listLeaseHolders()) {
-    if (agentSessionOwnerObservationIsLive(record.lease)) {
+    if (predicate(record.lease)) {
       ids.add(record.sessionId)
     }
   }

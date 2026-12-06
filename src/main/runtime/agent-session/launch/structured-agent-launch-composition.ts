@@ -197,6 +197,10 @@ async function composedPart<L>(
 ): Promise<StructuredAgentLaunchPart<L> & { cwd: string }> {
   const read = spawnToken === undefined
   const record = admittedRecord(definition, sources.store, identity.sessionId)
+  // Refuse before any launch preparation or tool resolution runs; reads never reach this.
+  if (!read) {
+    await sources.admitLaunch?.(identity.sessionId)
+  }
   const launchEnv = once(() => sources.resolveAgentLaunchEnv?.(definition.agent) ?? {})
   const launchDirectory = once(() => resolveAgentSessionLaunchDirectory(sources, record))
   // The launch after one refused its daemon front gets its tools at the app's own address.
@@ -287,8 +291,6 @@ export function composeStructuredLaunch<L>(
   return async ({ identity, spawnToken, permissionMode }) => {
     const { launch, cwd, env, inheritedEnvToDelete, cliRuntimeCommand, commandEnv } =
       await composedPart(definition, sources, part, identity, permissionMode, spawnToken)
-    // Reads go through composeStructuredLaunchRead, so only a real spawn is counted or refused.
-    await sources.admitLaunch?.(identity.sessionId)
     const child = await sealStructuredSessionChildAsync({
       sessionId: identity.sessionId,
       spawnToken,

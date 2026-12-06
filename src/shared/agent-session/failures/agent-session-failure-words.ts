@@ -24,7 +24,7 @@ import { commandRefusedByReason } from './agent-session-command-refusal-words'
 import { agent, attachmentProblemSentence } from './agent-session-attachment-failure-words'
 import { joinSentences } from '../../text/sentence-joining'
 import { modelUnavailableSentence } from './agent-session-model-failure-words'
-import { quotingPersonDetail } from './agent-session-failure-quoted-detail'
+import { quotingPersonDetail, quotedProviderDetail } from './agent-session-failure-quoted-detail'
 import { requestTimeoutSeconds } from './agent-session-request-timeout'
 import { namingAgent, SETUP_REFUSAL_SENTENCES } from './agent-session-setup-refusal-words'
 import {
@@ -174,9 +174,10 @@ const FAILURE_SENTENCES = {
     joinSentences([say('historyTooLarge'), say('startNewChat')]),
   // A Command that failed names the program it ran and what it said.
   agentCommandNotRunnable: quotingForAgent('agentCommandNotRunnable', 'agentCommandFailed'),
-  launchPreparationFailed: (context, _fact, _surface, say) =>
+  launchPreparationFailed: (context, fact, _surface, say) =>
     joinSentences([
       say('launchPreparationFailed', agent(say, context)),
+      ...(fact.detail?.audience === 'person' ? [quotedProviderDetail(fact.detail.text)] : []),
       ...startRetry(say, context)
     ]),
   managedAccountUnsupported: (context, _fact, _surface, say) =>

@@ -11,8 +11,8 @@ many agent CLIs and their MCP servers starting together. It is **off by default*
 - When a launch would go past the cap, it is **refused before any process starts**. Nothing is
   queued or killed, so no running agent is interrupted and no launch hangs waiting on a stop.
 - Reads (conversation copy, at-rest probes) are not counted or refused; only a spawn is gated.
-- The refusal is a normal pre-spawn failure (`launchPreparationFailed`) in the chat, with a message
-  naming the current count and the cap.
+- The refusal is a normal pre-spawn failure (`launchPreparationFailed`) in the chat, and the
+  sentence names the current count and the cap inline (not only behind Details).
 
 The cap is per execution host: a remote or WSL runtime enforces its own.
 
@@ -26,9 +26,9 @@ Default: `0` (off). A positive whole number is the maximum live agent chat sessi
 | `ORCA_NATIVE_CHAT_MAX_CONCURRENT` | runtime environment     | Overrides the saved setting when it is a whole number ≥ 0; an invalid value is ignored. Convenient for a headless `orca-runtime.service` without a settings UI. |
 
 Set it on the saved settings through the existing settings API (`settings.update`) or by editing the
-host's settings store; the environment lever is the practical path for a headless small host. After
-changing the systemd unit's environment, restart the unit in a maintenance window — this feature
-itself never restarts anything.
+host's settings store; a saved value is read on every launch, so it needs no restart. The
+environment lever is the practical path for a headless small host; after changing the systemd unit's
+environment, restart the unit in a maintenance window — this feature itself never restarts anything.
 
 Example for an 8 GiB host running about 300 MB per agent chat: a cap of `6` bounds agent chats at
 roughly 1.8 GB, leaving room for the runtime, terminals and file cache.

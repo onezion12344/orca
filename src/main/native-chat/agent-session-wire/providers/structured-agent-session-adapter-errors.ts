@@ -50,6 +50,15 @@ export type AgentSessionPreSpawnReason = Extract<
   | 'launchPreparationFailed'
 >
 
+/** The host is at its live-chat cap. Its message names the count and the setting, so a person sees
+ *  why the start was refused instead of a generic preparation failure. */
+export class AgentSessionHostChatLimitError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'AgentSessionHostChatLimitError'
+  }
+}
+
 /** First-hand proof that acquisition spawned no process. */
 export class AgentSessionPreSpawnError extends Error {
   /** Absent reasons are log-only; wrapped pre-spawn errors retain theirs. */

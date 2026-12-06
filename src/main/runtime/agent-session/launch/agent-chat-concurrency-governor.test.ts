@@ -6,14 +6,15 @@ import {
   agentChatConcurrencyLimitFromEnv
 } from './agent-chat-concurrency-governor'
 
-function harness(options: { limit: number; live?: string[]; now?: () => number }) {
-  const live = new Set(options.live ?? [])
+function harness(options: { limit: number; occupied?: string[]; held?: string[] }) {
+  const occupied = new Set(options.occupied ?? [])
+  const held = new Set(options.held ?? options.occupied ?? [])
   const governor = new AgentChatConcurrencyGovernor({
     limit: () => options.limit,
-    liveSessionIds: () => live,
-    ...(options.now ? { now: options.now } : {})
+    occupiedSessionIds: () => occupied,
+    heldSessionIds: () => held
   })
-  return { governor, live }
+  return { governor, occupied, held }
 }
 
 async function refusal(promise: Promise<void>): Promise<Error> {
@@ -31,51 +32,64 @@ async function expectRefused(promise: Promise<void>): Promise<void> {
 
 describe('AgentChatConcurrencyGovernor', () => {
   it('off admits every launch and keeps no in-flight state', async () => {
-    const { governor, live } = harness({ limit: 0 })
+    const { governor } = harness({ limit: 0 })
     for (let index = 0; index < 20; index += 1) {
       await expect(governor.admit(`s${index}`)).resolves.toBeUndefined()
     }
-    live.add('s0')
+    // With no live session, a cap of one must still admit: off left nothing behind.
     governor.setLimit(() => 1)
-    await expectRefused(governor.admit('later'))
+    await expect(governor.admit('later')).resolves.toBeUndefined()
   })
 
-  it('refuses a launch past the limit of live plus admitted-not-yet-live sessions', async () => {
-    const { governor } = harness({ limit: 2, live: ['running'] })
+  it('refuses a launch past the cap of occupied plus admitted-not-yet-running sessions', async () => {
+    const { governor, held } = harness({ limit: 2, occupied: ['running'] })
     await expect(governor.admit('first')).resolves.toBeUndefined()
+    held.add('first')
     const error = await refusal(governor.admit('second'))
     expect(isAgentSessionPreSpawnError(error)).toBe(true)
     expect(error.message).toContain('limit of 2')
   })
 
-  it('serializes simultaneous launches so no more than the limit pass', async () => {
-    const { governor } = harness({ limit: 2 })
+  it('does not count a relaunch against its own earlier admission', async () => {
+    const { governor, held } = harness({ limit: 1 })
+    await expect(governor.admit('A')).resolves.toBeUndefined()
+    held.add('A')
+    // A's first attempt is still admitted but its reservation is held, not running.
+    await expect(governor.admit('A')).resolves.toBeUndefined()
+  })
+
+  it('admits a relaunch of a session that is already running', async () => {
+    const { governor } = harness({ limit: 1, occupied: ['A'] })
+    await expect(governor.admit('A')).resolves.toBeUndefined()
+  })
+
+  it('frees a slot as soon as the admitted session lease is released', async () => {
+    const { governor } = harness({ limit: 1 })
+    await expect(governor.admit('A')).resolves.toBeUndefined()
+    // No held lease for A: it failed or stopped, so B may start without waiting.
+    await expect(governor.admit('B')).resolves.toBeUndefined()
+  })
+
+  it('counts a session recovery has not resolved yet (conservative after a crash)', async () => {
+    const { governor } = harness({ limit: 1, occupied: ['recovering'] })
+    await expectRefused(governor.admit('new'))
+  })
+
+  it('keeps counting an admission while its reservation is held, however slow the start', async () => {
+    const { governor, held } = harness({ limit: 1 })
+    await expect(governor.admit('slow')).resolves.toBeUndefined()
+    held.add('slow')
+    await expectRefused(governor.admit('next'))
+  })
+
+  it('admits at most the cap across simultaneous launches', async () => {
+    // All four reservations exist before any admission, as they do in the acquisition path.
+    const { governor } = harness({ limit: 2, held: ['a', 'b', 'c', 'd'] })
     const results = await Promise.allSettled(
       ['a', 'b', 'c', 'd'].map((sessionId) => governor.admit(sessionId))
     )
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2)
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(2)
-  })
-
-  it('drops an in-flight admission once the store reports that session live', async () => {
-    const { governor, live } = harness({ limit: 2 })
-    await governor.admit('a')
-    live.add('a')
-    await expect(governor.admit('b')).resolves.toBeUndefined()
-    // a is live, b is in flight: the next launch would be the third.
-    await expectRefused(governor.admit('c'))
-    // Both are live now, still at the cap of two; a third needs a higher limit.
-    live.add('b')
-    governor.setLimit(() => 3)
-    await expect(governor.admit('c')).resolves.toBeUndefined()
-  })
-
-  it('forgets an admission whose spawn never became live', async () => {
-    let now = 0
-    const { governor } = harness({ limit: 1, now: () => now })
-    await governor.admit('abandoned')
-    now = 120_001
-    await expect(governor.admit('next')).resolves.toBeUndefined()
   })
 })
 
@@ -91,13 +105,16 @@ describe('nativeChatConcurrencyLimit', () => {
 })
 
 describe('agentChatConcurrencyLimitFromEnv', () => {
-  it('reads a whole non-negative override and ignores anything else', () => {
+  it('reads a whole decimal override and ignores anything else', () => {
     expect(agentChatConcurrencyLimitFromEnv({})).toBeNull()
     expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '  ' })).toBeNull()
     expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '3' })).toBe(3)
+    expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: ' 3 ' })).toBe(3)
     expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '0' })).toBe(0)
     expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '1.5' })).toBeNull()
     expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '-2' })).toBeNull()
+    expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '0x10' })).toBeNull()
+    expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: '1e1' })).toBeNull()
     expect(agentChatConcurrencyLimitFromEnv({ ORCA_NATIVE_CHAT_MAX_CONCURRENT: 'many' })).toBeNull()
   })
 })
