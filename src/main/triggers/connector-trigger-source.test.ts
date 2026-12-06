@@ -44,7 +44,7 @@ function slackDelivery() {
 }
 
 const ledgers: TriggerLedger[] = []
-afterEach(() => ledgers.splice(0).forEach((ledger) => ledger.dispose()))
+afterEach(() => ledgers.splice(0))
 
 describe('the connector trigger source', () => {
   it('declares a person, an addressing mention, and the thread', () => {
@@ -120,7 +120,7 @@ describe('the connector trigger source', () => {
     }
     const ledger = TriggerLedger.open(':memory:')
     ledgers.push(ledger)
-    const { trigger } = ledger.ingest(envelope)
+    const { trigger } = await ledger.ingest(envelope)
     expect(readConnectorTriggerPayload(trigger)?.event).toEqual(event)
     expect(connectorTriggerAllowlisted(trigger)).toBe(true)
   })
@@ -151,7 +151,7 @@ describe('the connector trigger source', () => {
     expect(accepted).toBe(true)
     expect(runs).toHaveLength(1)
     expect(runs[0]?.automationId).toBe('auto-1')
-    const [trigger] = ledger.list()
+    const [trigger] = await ledger.list()
     expect(trigger).toMatchObject({
       status: 'executed',
       threadKey: 'slack:T1:C1:111.222:U9',
@@ -177,7 +177,7 @@ describe('the connector trigger source', () => {
       slackDelivery()
     )
     expect(runs).toHaveLength(1)
-    expect(ledger.list()).toHaveLength(1)
+    expect(await ledger.list()).toHaveLength(1)
   })
 
   it('records a delivery whose rule is gone as skipped without running', async () => {
@@ -205,8 +205,9 @@ describe('the connector trigger source', () => {
     )
     expect(accepted).toBe(false)
     expect(ran).toBe(false)
-    expect(ledger.list()[0]).toMatchObject({ status: 'skipped' })
-    expect(ledger.attemptsOf(ledger.list()[0]!.id)[0]).toMatchObject({
+    const [trigger] = await ledger.list()
+    expect(trigger).toMatchObject({ status: 'skipped' })
+    expect((await ledger.attemptsOf(trigger!.id))[0]).toMatchObject({
       status: 'skipped',
       reason: 'no_rule'
     })

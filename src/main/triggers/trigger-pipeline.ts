@@ -68,7 +68,7 @@ export class TriggerPipeline {
 
   /** Stores the event if it is new, then evaluates and (when the gate allows) executes it once. */
   async intake(envelope: TriggerEnvelope, execute: TriggerExecutor): Promise<TriggerRunResult> {
-    const { trigger, duplicate } = this.deps.ledger.ingest(envelope)
+    const { trigger, duplicate } = await this.deps.ledger.ingest(envelope)
     if (duplicate) {
       return result(trigger, {
         executed: trigger.status === 'executed',
@@ -82,17 +82,17 @@ export class TriggerPipeline {
 
   /** Re-runs a failed or skipped Trigger with the decision it already passed. */
   async retry(triggerId: string, execute: TriggerExecutor): Promise<TriggerRunResult> {
-    const trigger = this.require(triggerId)
+    const trigger = await this.require(triggerId)
     if (trigger.status === 'blocked' || trigger.status === 'executed') {
       return result(trigger, { refused: 'not_retryable' })
     }
-    const last = this.deps.ledger.attemptsOf(triggerId).at(-1)
+    const last = (await this.deps.ledger.attemptsOf(triggerId)).at(-1)
     return await this.attempt(trigger, execute, last?.eval ?? undefined)
   }
 
   /** Re-evaluates the stored payload under the current policy, then executes when allowed. */
   async replay(triggerId: string, execute: TriggerExecutor): Promise<TriggerRunResult> {
-    return await this.attempt(this.require(triggerId), execute)
+    return await this.attempt(await this.require(triggerId), execute)
   }
 
   private async attempt(
@@ -103,7 +103,9 @@ export class TriggerPipeline {
     const now = this.now()
     if (trigger.attempts >= this.maxAttempts) {
       const exhausted =
-        trigger.status === 'exhausted' ? trigger : this.deps.ledger.markExhausted(trigger.id, now)
+        trigger.status === 'exhausted'
+          ? trigger
+          : await this.deps.ledger.markExhausted(trigger.id, now)
       return result(exhausted, { exhausted: true, refused: 'retry_exhausted' })
     }
     const evalResult =
@@ -115,7 +117,7 @@ export class TriggerPipeline {
         now
       })
     if (!triggerGateAllows(evalResult)) {
-      const blocked = this.deps.ledger.appendAttempt(trigger.id, {
+      const blocked = await this.deps.ledger.appendAttempt(trigger.id, {
         at: now,
         status: 'blocked',
         reason: evalResult.reason,
@@ -127,7 +129,7 @@ export class TriggerPipeline {
     const outcome = await execute(trigger)
     const status: TriggerAttemptStatus =
       outcome.kind === 'executed' ? 'executed' : outcome.kind === 'skipped' ? 'skipped' : 'failed'
-    const updated = this.deps.ledger.appendAttempt(trigger.id, {
+    const updated = await this.deps.ledger.appendAttempt(trigger.id, {
       at: this.now(),
       status,
       reason: outcome.kind === 'executed' ? (outcome.reason ?? null) : outcome.reason,
@@ -137,8 +139,8 @@ export class TriggerPipeline {
     return result(updated, { executed: status === 'executed' })
   }
 
-  private require(triggerId: string): Trigger {
-    const trigger = this.deps.ledger.get(triggerId)
+  private async require(triggerId: string): Promise<Trigger> {
+    const trigger = await this.deps.ledger.get(triggerId)
     if (!trigger) {
       throw new Error('trigger_not_found')
     }

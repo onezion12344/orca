@@ -54,7 +54,7 @@ function harness(options: { mode?: TriggerGateMode; allowlisted?: boolean } = {}
   }
 }
 
-afterEach(() => ledgers.splice(0).forEach((ledger) => ledger.dispose()))
+afterEach(() => ledgers.splice(0))
 
 describe('the trigger pipeline', () => {
   it('executes an accepted Trigger and records its execution reference', async () => {

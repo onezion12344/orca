@@ -1,11 +1,8 @@
-// The append-only Trigger ledger. Ingest is idempotent on `(source, source_event_id)`; evaluations
-// and executions are attempt rows that are only ever appended. Nothing here deletes.
+// The append-only Trigger ledger: one JSON Lines journal beside the profile. Ingest is idempotent on
+// `(source, source_event_id)`; an attempt line is only ever appended, and nothing here deletes.
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import SyncDatabase from '../sqlite/sync-database'
-import type { SqliteBindings } from '../sqlite/sqlite-statement'
-import { hardenSqliteDatabaseFiles } from '../sqlite/harden-database-files'
 import type {
   Trigger,
   TriggerAttempt,
@@ -16,8 +13,11 @@ import type {
   TriggerSource,
   TriggerStatus
 } from '../../shared/triggers/trigger'
-import { migrateTriggerLedger } from './trigger-ledger-schema'
-import { attemptOf, integer, sqliteFlag, triggerOf } from './trigger-ledger-rows'
+import {
+  parseTriggerJournalLine,
+  serializeTriggerJournalEntry,
+  type TriggerJournalEntry
+} from './trigger-ledger-journal'
 
 export type TriggerIngestResult = { trigger: Trigger; duplicate: boolean }
 
@@ -40,206 +40,219 @@ export type TriggerListFilter = {
 const DEFAULT_LIST_LIMIT = 100
 const MAX_LIST_LIMIT = 1000
 
-export class TriggerLedger {
-  private constructor(
-    private readonly db: SyncDatabase,
-    private readonly readOnly: boolean
-  ) {}
+function eventKey(source: string, sourceEventId: string): string {
+  return `${source}\u0000${sourceEventId}`
+}
 
-  static open(path: string): TriggerLedger {
-    if (path !== ':memory:') {
-      mkdirSync(dirname(path), { recursive: true })
-    }
-    const db = new SyncDatabase(path)
-    db.pragma('journal_mode = WAL')
-    db.pragma('busy_timeout = 5000')
-    const access = migrateTriggerLedger(db)
-    if (path !== ':memory:') {
-      hardenSqliteDatabaseFiles(path)
-    }
-    return new TriggerLedger(db, access === 'read-only')
+function isMissingFile(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
+
+export class TriggerLedger {
+  private readonly triggers = new Map<string, Trigger>()
+  private readonly byEvent = new Map<string, string>()
+  private readonly attempts = new Map<string, TriggerAttempt[]>()
+  private writeChain: Promise<void> = Promise.resolve()
+  private directoryReady: Promise<void> | null = null
+  private readonly ready: Promise<void>
+
+  private constructor(private readonly path: string) {
+    this.ready = this.load()
   }
 
-  dispose(): void {
-    this.db.close()
+  /** Reads are available once `ready` settles; every write and read here awaits it. */
+  static open(path: string): TriggerLedger {
+    return new TriggerLedger(path)
+  }
+
+  private async load(): Promise<void> {
+    if (this.path === ':memory:') {
+      return
+    }
+    let contents: string
+    try {
+      contents = await readFile(this.path, 'utf8')
+    } catch (error) {
+      if (!isMissingFile(error)) {
+        console.warn('[triggers] the ledger was unreadable; starting empty', error)
+      }
+      return
+    }
+    for (const line of contents.split('\n')) {
+      if (!line.trim()) {
+        continue
+      }
+      const entry = parseTriggerJournalLine(line)
+      if (!entry) {
+        console.warn('[triggers] skipping an unreadable ledger line')
+        continue
+      }
+      this.applyEntry(entry)
+    }
+  }
+
+  /** Waits for the journal to be read and every queued append to land. */
+  async flush(): Promise<void> {
+    await this.ready
+    await this.writeChain
+  }
+
+  private applyEntry(entry: TriggerJournalEntry): void {
+    if (entry.kind === 'ingest') {
+      if (this.triggers.has(entry.trigger.id)) {
+        return
+      }
+      this.triggers.set(entry.trigger.id, entry.trigger)
+      this.byEvent.set(
+        eventKey(entry.trigger.source, entry.trigger.sourceEventId),
+        entry.trigger.id
+      )
+      return
+    }
+    const trigger = this.triggers.get(entry.triggerId)
+    if (!trigger) {
+      return
+    }
+    if (entry.kind === 'exhausted') {
+      this.triggers.set(entry.triggerId, { ...trigger, status: 'exhausted', updatedAt: entry.at })
+      return
+    }
+    const attempt = entry.attempt
+    const history = this.attempts.get(entry.triggerId) ?? []
+    if (history.some((known) => known.attempt === attempt.attempt)) {
+      return
+    }
+    history.push(attempt)
+    this.attempts.set(entry.triggerId, history)
+    this.triggers.set(entry.triggerId, {
+      ...trigger,
+      status: attempt.status,
+      attempts: attempt.attempt,
+      eval: attempt.eval,
+      execution: attempt.execution,
+      updatedAt: attempt.at
+    })
   }
 
   /** A Trigger already stored under the same source event is returned untouched; its payload never changes. */
-  ingest(envelope: TriggerEnvelope): TriggerIngestResult {
-    const known = this.bySourceEvent(envelope.source, envelope.sourceEventId)
-    if (known) {
-      return { trigger: known, duplicate: true }
-    }
-    this.assertWritable()
-    const id = randomUUID()
-    const at = envelope.receivedAt
-    this.db
-      .prepare(
-        `INSERT INTO triggers (
-          id, source, source_event_id, received_at, actor_kind, actor_id, actor_name,
-          thread_key, human, addresses_agent, payload, payload_ref, status, attempts,
-          created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', 0, ?, ?)`
-      )
-      .run(
-        id,
-        envelope.source,
-        envelope.sourceEventId,
-        envelope.receivedAt,
-        envelope.actor?.kind ?? null,
-        envelope.actor?.id ?? null,
-        envelope.actor?.name ?? null,
-        envelope.threadKey,
-        sqliteFlag(envelope.human),
-        sqliteFlag(envelope.addressesAgent),
-        JSON.stringify(envelope.payload ?? null),
-        envelope.payloadRef ?? null,
-        at,
-        at
-      )
-    const stored = this.get(id)
-    if (!stored) {
-      throw new Error('trigger_ingest_failed')
-    }
-    return { trigger: stored, duplicate: false }
+  async ingest(envelope: TriggerEnvelope): Promise<TriggerIngestResult> {
+    await this.ready
+    return await this.serial(async () => {
+      const known = this.findBySourceEvent(envelope.source, envelope.sourceEventId)
+      if (known) {
+        return { trigger: known, duplicate: true }
+      }
+      const at = envelope.receivedAt
+      const trigger: Trigger = {
+        id: randomUUID(),
+        source: envelope.source,
+        sourceEventId: envelope.sourceEventId,
+        receivedAt: envelope.receivedAt,
+        actor: envelope.actor,
+        threadKey: envelope.threadKey,
+        human: envelope.human,
+        addressesAgent: envelope.addressesAgent,
+        payload: envelope.payload,
+        payloadRef: envelope.payloadRef ?? null,
+        status: 'received',
+        attempts: 0,
+        eval: null,
+        execution: null,
+        createdAt: at,
+        updatedAt: at
+      }
+      await this.appendEntry({ kind: 'ingest', at, trigger })
+      this.applyEntry({ kind: 'ingest', at, trigger })
+      return { trigger: this.triggers.get(trigger.id) ?? trigger, duplicate: false }
+    })
   }
 
-  /** Appends one attempt and moves the current-state projection to it, all in one transaction. */
-  appendAttempt(triggerId: string, input: TriggerAttemptInput): Trigger {
-    this.assertWritable()
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      const current = this.db.prepare('SELECT attempts FROM triggers WHERE id = ?').get(triggerId)
-      if (!current) {
+  /** Appends one attempt and moves the current-state projection to it. */
+  async appendAttempt(triggerId: string, input: TriggerAttemptInput): Promise<Trigger> {
+    await this.ready
+    return await this.serial(async () => {
+      const trigger = this.triggers.get(triggerId)
+      if (!trigger) {
         throw new Error('trigger_not_found')
       }
-      const attempt = (integer(current, 'attempts') ?? 0) + 1
-      const evalResult = input.eval
-      this.db
-        .prepare(
-          `INSERT INTO trigger_attempts (
-            trigger_id, attempt, at, status, reason,
-            eval_decision, eval_reason, eval_mode, eval_enforced, eval_at,
-            execution_kind, execution_id, execution_automation_id, execution_thread_key
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          triggerId,
-          attempt,
-          input.at,
-          input.status,
-          input.reason,
-          evalResult.decision,
-          evalResult.reason,
-          evalResult.mode,
-          sqliteFlag(evalResult.enforced),
-          evalResult.at,
-          input.execution?.kind ?? null,
-          input.execution?.id ?? null,
-          input.execution?.automationId ?? null,
-          input.execution?.threadKey ?? null
-        )
-      this.db
-        .prepare(
-          `UPDATE triggers SET attempts = ?, status = ?,
-            eval_decision = ?, eval_reason = ?, eval_mode = ?, eval_enforced = ?, eval_at = ?,
-            execution_kind = ?, execution_id = ?, execution_automation_id = ?,
-            execution_thread_key = ?, updated_at = ?
-          WHERE id = ?`
-        )
-        .run(
-          attempt,
-          input.status,
-          evalResult.decision,
-          evalResult.reason,
-          evalResult.mode,
-          sqliteFlag(evalResult.enforced),
-          evalResult.at,
-          input.execution?.kind ?? null,
-          input.execution?.id ?? null,
-          input.execution?.automationId ?? null,
-          input.execution?.threadKey ?? null,
-          input.at,
-          triggerId
-        )
-      this.db.exec('COMMIT')
-    } catch (error) {
-      if (this.db.isTransaction) {
-        this.db.exec('ROLLBACK')
+      const attempt: TriggerAttempt = {
+        attempt: trigger.attempts + 1,
+        at: input.at,
+        status: input.status,
+        reason: input.reason,
+        eval: input.eval,
+        execution: input.execution
       }
-      throw error
-    }
-    const stored = this.get(triggerId)
-    if (!stored) {
-      throw new Error('trigger_not_found')
-    }
-    return stored
+      await this.appendEntry({ kind: 'attempt', at: input.at, triggerId, attempt })
+      this.applyEntry({ kind: 'attempt', at: input.at, triggerId, attempt })
+      return this.triggers.get(triggerId) ?? trigger
+    })
   }
 
   /** The retry budget is spent: its status says so, but no attempt runs and no history is added. */
-  markExhausted(triggerId: string, at: number): Trigger {
-    this.assertWritable()
-    this.db
-      .prepare(`UPDATE triggers SET status = 'exhausted', updated_at = ? WHERE id = ?`)
-      .run(at, triggerId)
-    const stored = this.get(triggerId)
-    if (!stored) {
-      throw new Error('trigger_not_found')
-    }
-    return stored
+  async markExhausted(triggerId: string, at: number): Promise<Trigger> {
+    await this.ready
+    return await this.serial(async () => {
+      const trigger = this.triggers.get(triggerId)
+      if (!trigger) {
+        throw new Error('trigger_not_found')
+      }
+      await this.appendEntry({ kind: 'exhausted', at, triggerId })
+      this.applyEntry({ kind: 'exhausted', at, triggerId })
+      return this.triggers.get(triggerId) ?? trigger
+    })
   }
 
-  get(triggerId: string): Trigger | null {
-    const row = this.db.prepare('SELECT * FROM triggers WHERE id = ?').get(triggerId)
-    return row ? triggerOf(row) : null
+  async get(triggerId: string): Promise<Trigger | null> {
+    await this.ready
+    return this.triggers.get(triggerId) ?? null
   }
 
-  bySourceEvent(source: string, sourceEventId: string): Trigger | null {
-    const row = this.db
-      .prepare('SELECT * FROM triggers WHERE source = ? AND source_event_id = ?')
-      .get(source, sourceEventId)
-    return row ? triggerOf(row) : null
+  async bySourceEvent(source: string, sourceEventId: string): Promise<Trigger | null> {
+    await this.ready
+    return this.findBySourceEvent(source, sourceEventId)
   }
 
-  list(filter: TriggerListFilter = {}): Trigger[] {
-    const where: string[] = []
-    const bindings: SqliteBindings = []
-    if (filter.source !== undefined) {
-      where.push('source = ?')
-      bindings.push(filter.source)
-    }
-    if (filter.status !== undefined) {
-      where.push('status = ?')
-      bindings.push(filter.status)
-    }
-    if (filter.threadKey !== undefined) {
-      where.push('thread_key = ?')
-      bindings.push(filter.threadKey)
-    }
+  async list(filter: TriggerListFilter = {}): Promise<Trigger[]> {
+    await this.ready
     const limit = Math.min(Math.max(filter.limit ?? DEFAULT_LIST_LIMIT, 1), MAX_LIST_LIMIT)
-    bindings.push(limit)
-    const sql = `SELECT * FROM triggers${
-      where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
-    } ORDER BY received_at DESC, id LIMIT ?`
-    return this.db
-      .prepare(sql)
-      .all(...bindings)
-      .map(triggerOf)
+    return [...this.triggers.values()]
+      .filter(
+        (trigger) =>
+          (filter.source === undefined || trigger.source === filter.source) &&
+          (filter.status === undefined || trigger.status === filter.status) &&
+          (filter.threadKey === undefined || trigger.threadKey === filter.threadKey)
+      )
+      .sort((a, b) => b.receivedAt - a.receivedAt || a.id.localeCompare(b.id))
+      .slice(0, limit)
   }
 
-  attemptsOf(triggerId: string): TriggerAttempt[] {
-    return this.db
-      .prepare('SELECT * FROM trigger_attempts WHERE trigger_id = ? ORDER BY attempt')
-      .all(triggerId)
-      .flatMap((row) => {
-        const attempt = attemptOf(row)
-        return attempt ? [attempt] : []
-      })
+  async attemptsOf(triggerId: string): Promise<TriggerAttempt[]> {
+    await this.ready
+    return [...(this.attempts.get(triggerId) ?? [])]
   }
 
-  private assertWritable(): void {
-    if (this.readOnly) {
-      throw new Error('trigger_ledger_read_only')
+  private findBySourceEvent(source: string, sourceEventId: string): Trigger | null {
+    const id = this.byEvent.get(eventKey(source, sourceEventId))
+    return id ? (this.triggers.get(id) ?? null) : null
+  }
+
+  /** One append at a time, so two identical deliveries cannot both write an ingest line. */
+  private serial<T>(write: () => Promise<T>): Promise<T> {
+    const run = this.writeChain.then(write, write)
+    this.writeChain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  private async appendEntry(entry: TriggerJournalEntry): Promise<void> {
+    if (this.path === ':memory:') {
+      return
     }
+    this.directoryReady ??= mkdir(dirname(this.path), { recursive: true }).then(() => undefined)
+    await this.directoryReady
+    await appendFile(this.path, serializeTriggerJournalEntry(entry), 'utf8')
   }
 }

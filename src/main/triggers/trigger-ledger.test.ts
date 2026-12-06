@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import SyncDatabase from '../sqlite/sync-database'
 import type { TriggerEnvelope, TriggerEval } from '../../shared/triggers/trigger'
 import { TriggerLedger } from './trigger-ledger'
 
@@ -27,28 +26,22 @@ const EVAL: TriggerEval = {
 }
 
 const dirs: string[] = []
-const ledgers: TriggerLedger[] = []
-
-function open(path = ':memory:'): TriggerLedger {
-  const ledger = TriggerLedger.open(path)
-  ledgers.push(ledger)
-  return ledger
-}
 
 function tempPath(): string {
   const dir = mkdtempSync(join(tmpdir(), 'trigger-ledger-'))
   dirs.push(dir)
-  return join(dir, 'triggers.sqlite')
+  return join(dir, 'triggers.jsonl')
 }
 
-afterEach(() => {
-  ledgers.splice(0).forEach((ledger) => ledger.dispose())
-  dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }))
-})
+function journalLines(path: string): string[] {
+  return readFileSync(path, 'utf8').trim().split('\n')
+}
+
+afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })))
 
 describe('the trigger ledger', () => {
-  it('stores a Trigger with its declared facts', () => {
-    const trigger = open().ingest(ENVELOPE).trigger
+  it('stores a Trigger with its declared facts', async () => {
+    const trigger = (await TriggerLedger.open(':memory:').ingest(ENVELOPE)).trigger
     expect(trigger).toMatchObject({
       source: 'slack',
       sourceEventId: 'delivery-1',
@@ -64,21 +57,24 @@ describe('the trigger ledger', () => {
     })
   })
 
-  it('dedupes on (source, sourceEventId) and never rewrites the payload', () => {
-    const ledger = open()
-    const first = ledger.ingest(ENVELOPE).trigger
-    const again = ledger.ingest({ ...ENVELOPE, payload: { text: 'a resend' } })
+  it('dedupes on (source, sourceEventId) without appending or rewriting the payload', async () => {
+    const path = tempPath()
+    const ledger = TriggerLedger.open(path)
+    const first = (await ledger.ingest(ENVELOPE)).trigger
+    const again = await ledger.ingest({ ...ENVELOPE, payload: { text: 'a resend' } })
     expect(again.duplicate).toBe(true)
     expect(again.trigger.id).toBe(first.id)
     expect(again.trigger.payload).toEqual({ text: 'please look' })
     expect(again.trigger.attempts).toBe(0)
-    expect(ledger.list()).toHaveLength(1)
+    expect(await ledger.list()).toHaveLength(1)
+    await ledger.flush()
+    expect(journalLines(path)).toHaveLength(1)
   })
 
-  it('appends attempts and keeps earlier history when the projection moves', () => {
-    const ledger = open()
-    const { trigger } = ledger.ingest(ENVELOPE)
-    const executed = ledger.appendAttempt(trigger.id, {
+  it('appends attempts and keeps earlier history when the projection moves', async () => {
+    const ledger = TriggerLedger.open(':memory:')
+    const { trigger } = await ledger.ingest(ENVELOPE)
+    const executed = await ledger.appendAttempt(trigger.id, {
       at: 2_000,
       status: 'executed',
       reason: null,
@@ -91,29 +87,31 @@ describe('the trigger ledger', () => {
       eval: EVAL,
       execution: { kind: 'automation_run', id: 'run-1' }
     })
-    ledger.appendAttempt(trigger.id, {
+    await ledger.appendAttempt(trigger.id, {
       at: 3_000,
       status: 'failed',
       reason: 'agent_crashed',
       eval: EVAL,
       execution: null
     })
-    const attempts = ledger.attemptsOf(trigger.id)
-    expect(attempts.map((attempt) => attempt.status)).toEqual(['executed', 'failed'])
-    expect(ledger.get(trigger.id)).toMatchObject({ status: 'failed', attempts: 2 })
+    expect((await ledger.attemptsOf(trigger.id)).map((attempt) => attempt.status)).toEqual([
+      'executed',
+      'failed'
+    ])
+    expect(await ledger.get(trigger.id)).toMatchObject({ status: 'failed', attempts: 2 })
   })
 
-  it('filters by source, status and thread key', () => {
-    const ledger = open()
-    const one = ledger.ingest(ENVELOPE).trigger
-    ledger.ingest({
+  it('filters by source, status and thread key', async () => {
+    const ledger = TriggerLedger.open(':memory:')
+    const one = (await ledger.ingest(ENVELOPE)).trigger
+    await ledger.ingest({
       ...ENVELOPE,
       source: 'github',
       sourceEventId: 'delivery-2',
       threadKey: 'github:owner/repo#7',
       payload: {}
     })
-    ledger.appendAttempt(one.id, {
+    await ledger.appendAttempt(one.id, {
       at: 2_000,
       status: 'blocked',
       reason: 'not_allowlisted_unaddressed',
@@ -125,36 +123,35 @@ describe('the trigger ledger', () => {
       },
       execution: null
     })
-    expect(ledger.list({ source: 'github' })).toHaveLength(1)
-    expect(ledger.list({ status: 'blocked' }).map((entry) => entry.id)).toEqual([one.id])
-    expect(ledger.list({ threadKey: 'github:owner/repo#7' })).toHaveLength(1)
-    expect(ledger.list({ limit: 1 })).toHaveLength(1)
+    expect(await ledger.list({ source: 'github' })).toHaveLength(1)
+    expect((await ledger.list({ status: 'blocked' })).map((entry) => entry.id)).toEqual([one.id])
+    expect(await ledger.list({ threadKey: 'github:owner/repo#7' })).toHaveLength(1)
+    expect(await ledger.list({ limit: 1 })).toHaveLength(1)
   })
 
-  it('refuses payload updates and every delete at the database level', () => {
+  it('rehydrates its journal on reopen, including attempt history', async () => {
     const path = tempPath()
-    const ledger = open(path)
-    const { trigger } = ledger.ingest(ENVELOPE)
-    ledger.appendAttempt(trigger.id, {
+    const first = TriggerLedger.open(path)
+    const { trigger } = await first.ingest(ENVELOPE)
+    await first.appendAttempt(trigger.id, {
       at: 2_000,
       status: 'executed',
       reason: null,
       eval: EVAL,
-      execution: null
+      execution: { kind: 'automation_run', id: 'run-1' }
     })
-    ledger.dispose()
-    ledgers.splice(ledgers.indexOf(ledger), 1)
+    await first.markExhausted(trigger.id, 3_000)
+    await first.flush()
 
-    const raw = new SyncDatabase(path)
-    try {
-      expect(() => raw.exec('DELETE FROM triggers')).toThrow(/append-only/)
-      expect(() =>
-        raw.prepare('UPDATE triggers SET payload = ? WHERE id = ?').run('{}', trigger.id)
-      ).toThrow(/immutable/)
-      expect(() => raw.exec('DELETE FROM trigger_attempts')).toThrow(/append-only/)
-      expect(() => raw.exec('UPDATE trigger_attempts SET status = ?')).toThrow(/append-only/)
-    } finally {
-      raw.close()
-    }
+    const reopened = TriggerLedger.open(path)
+    expect(await reopened.get(trigger.id)).toMatchObject({
+      status: 'exhausted',
+      attempts: 1,
+      payload: { text: 'please look' },
+      execution: { kind: 'automation_run', id: 'run-1' }
+    })
+    expect(await reopened.attemptsOf(trigger.id)).toHaveLength(1)
+    await reopened.flush()
+    expect(journalLines(path)).toHaveLength(3)
   })
 })

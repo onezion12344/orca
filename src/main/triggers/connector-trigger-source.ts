@@ -77,6 +77,7 @@ export function readConnectorTriggerPayload(trigger: Trigger): ConnectorTriggerP
     return null
   }
   // SAFETY: the ledger stores what connectorTriggerEnvelope wrote and never rewrites it.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: see the line above; only the object and delivery checks are read here.
   const { delivery, event } = payload as Partial<ConnectorTriggerPayload>
   if (typeof delivery !== 'object' || delivery === null) {
     return null
@@ -85,6 +86,7 @@ export function readConnectorTriggerPayload(trigger: Trigger): ConnectorTriggerP
     return null
   }
   // SAFETY: shape checked just above; the ledger stores this exact payload.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the object, delivery and event shapes were checked.
   return payload as ConnectorTriggerPayload
 }
 
