@@ -17,6 +17,7 @@ import {
   type ThreadDelivery
 } from './connector-deliveries'
 import { admitInboundDelivery } from './connector-delivery-admission'
+import { placeLaunchTarget } from './connector-places'
 
 /** A start or send and the sends queued right behind it in the same poll: the same person's, run
  *  as one turn. Anything else, and a send that is its own bare mention, goes on its own. */
@@ -98,7 +99,10 @@ export function dispatchBatch(
     (delivery) => msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs
   )
   // Only the head reaches `dispatchDelivery` on the carried path, so the later sends are gated here
-  // once; a blocker is refused rather than carried, and its words never join the head's turn.
+  // once; a blocker is refused rather than carried, and its words never join the head's turn. A
+  // head start's link is written only when the head runs, so its bot answers for the whole batch.
+  const headBotId =
+    head.kind === 'start' ? (placeLaunchTarget(head.placeId)?.botId ?? null) : undefined
   const decisions = rest
     .filter((delivery) => !late.includes(delivery))
     .map((delivery) => ({
@@ -108,7 +112,8 @@ export function dispatchBatch(
         : admitInboundDelivery(
             machine,
             delivery,
-            seam.receipts.known(delivery.conversation, delivery.deliveryId)
+            seam.receipts.known(delivery.conversation, delivery.deliveryId),
+            headBotId
           )
     }))
   const later = decisions

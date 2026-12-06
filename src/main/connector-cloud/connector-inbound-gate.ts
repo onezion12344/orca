@@ -73,10 +73,6 @@ export function isGateableDelivery(delivery: ConnectorDelivery): delivery is Gat
   return delivery.kind === 'start' || delivery.kind === 'send' || delivery.kind === 'pr_event'
 }
 
-export function isPersonDelivery(delivery: ConnectorDelivery): delivery is PersonDelivery {
-  return delivery.kind === 'start' || delivery.kind === 'send'
-}
-
 function mentioned(delivery: PersonDelivery): boolean {
   return delivery.mentioned === true || delivery.bareMention === true
 }

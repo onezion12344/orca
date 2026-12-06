@@ -153,25 +153,6 @@ export function connectorBots(
     slackTeams
       ? [...slack, ...others.slice(0, maxBotWorkspaces)]
       : [...slack, ...others].slice(0, maxBotWorkspaces)
-  // Discord people are not Slack ids, so they travel as workspace rows like Linear's and GitHub's;
-  // there are none until a Discord connector exists, and the gate reads them per source.
-  const discordWorkspaces = (bot: Bot): ConnectorBotWorkspace[] => {
-    const people = new Map<string, string[]>()
-    for (const member of botMembersFrom(bot.members, 'discord')) {
-      const workspaceId = member.workspaceId ?? 'discord'
-      if (!plain(workspaceId, maxBotIdLength) || !plain(member.id, maxBotWorkspaceMemberIdLength)) {
-        continue
-      }
-      const ids = people.get(workspaceId) ?? []
-      if (ids.length < maxBotWorkspaceMembers) {
-        ids.push(member.id)
-      }
-      people.set(workspaceId, ids)
-    }
-    return [...people]
-      .filter(([, members]) => members.length > 0)
-      .map(([workspaceId, members]) => ({ source: 'discord' as const, workspaceId, members }))
-  }
   // Every bot a cloud's pages take; the hello picks an older cloud's first maxHelloBots.
   return (store.getBots?.() ?? [])
     .filter((bot) => plain(bot.id, maxBotIdLength))
@@ -186,7 +167,6 @@ export function connectorBots(
       paused: bot.paused || !botsEnabled,
       ...(plain(bot.folder, maxBotHandleLength) ? { handle: bot.folder } : {}),
       sharedAppWorkspaces: withSlackFirst(slackWorkspaces(bot), [
-        ...discordWorkspaces(bot),
         ...botLinearWorkspaces(bot)
           .filter((linear) => plain(linear.workspaceId, maxBotIdLength))
           .map((linear) => ({
@@ -219,4 +199,31 @@ function displayText(text: string): string {
   }
   const cut = text.slice(0, max)
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
+/** The gate's view of a hello: Discord people are added from the raw bot rows, because the wire
+ *  payload must not grow a source the cloud did not ask for. Discord is not Slack, so `members`
+ *  never holds these ids. */
+export function withDiscordWhitelists(
+  bots: readonly ConnectorBot[],
+  raw: readonly Pick<Bot, 'id' | 'members'>[]
+): ConnectorBot[] {
+  return bots.map((bot) => {
+    const people = [
+      ...new Set(
+        botMembersFrom(raw.find((entry) => entry.id === bot.id)?.members ?? [], 'discord').map(
+          (member) => member.id
+        )
+      )
+    ]
+    return people.length === 0
+      ? bot
+      : {
+          ...bot,
+          sharedAppWorkspaces: [
+            ...(bot.sharedAppWorkspaces ?? []),
+            { source: 'discord' as const, workspaceId: 'discord', members: people }
+          ]
+        }
+  })
 }

@@ -33,9 +33,11 @@ export type ConnectorMachine = {
   /** A matched event for one of this machine's bot automations; its conversation is the event's own. */
   triggers: () => ConnectorTrigger[]
   /** The inbound gate's decision for a person's message or a PR event: logged always, refused only
-   *  in enforce mode and only for a person's message. */
+   *  in enforce mode and only for a person's message. `botId` overrides the delivery's own lookup,
+   *  for a batch's later sends whose link the head start has not written yet. */
   inboundGate?: (
-    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' | 'pr_event' }>
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' | 'pr_event' }>,
+    botId?: string | null
   ) => ConnectorInboundGateRecord | null
   /** A follow-up whose thread an open item follows; null sends it through triage as usual. */
   threadDirectPass?: (

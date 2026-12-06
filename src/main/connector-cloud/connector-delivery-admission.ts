@@ -25,16 +25,18 @@ export type DirectDelivery = {
 type GateMachine = Pick<ConnectorMachine, 'inboundGate'>
 
 /** The enforce decision for one delivery, before any routing, mute or automation reads it. Shadow
- *  mode only records; `skip` suppresses a second record for a resend or a re-entered delivery. */
+ *  mode only records; `skip` suppresses a second record for a resend or a re-entered delivery.
+ *  `botId` is the batch head's bot for a later send whose link does not exist yet. */
 export function admitInboundDelivery(
   machine: GateMachine,
   delivery: ConnectorDelivery,
-  skip: boolean
+  skip: boolean,
+  botId?: string | null
 ): InboundAdmission {
   if (!isGateableDelivery(delivery) || skip) {
     return { kind: 'continue' }
   }
-  const gate = machine.inboundGate?.(delivery) ?? null
+  const gate = machine.inboundGate?.(delivery, botId) ?? null
   return connectorInboundGateBlocks(gate)
     ? {
         kind: 'refuse',

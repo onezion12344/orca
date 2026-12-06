@@ -105,22 +105,39 @@ describe('items write floor', () => {
     }
     const newer = memoryFileOf(BOT_ITEMS_MIGRATIONS)
     migrateSqliteSchema(newer, [...BOT_ITEMS_MIGRATIONS, NO_OP_STEP])
-    expect(newer.pragma('user_version', { simple: true })).toBe(6)
-    // Step 5 (thread_key) is a nullable column older builds ignore, so the floor stays at step 4.
+    expect(newer.pragma('user_version', { simple: true })).toBe(5)
+    // The additive step changes no meaning, so the floor stays at the last raising step.
     expect(floorOf(newer)).toBe(4)
     newer.close()
   })
 
-  it('leaves a file the previous release can still write after this one adds thread_key', () => {
+  it('keeps user_version at 4, which is what official 1.4.285 writes', () => {
+    // 1.4.285 has 4 steps and no floor concept: it refuses any file whose user_version is above 4.
+    // thread_key is therefore open-time DDL, and this test pins the property that matters — the
+    // version 1.4.285 reads never moves.
     const { path, uid } = itemsFile()
+    const withKey = BotItemsStore.open(path)
+    withKey.setThreadKey(uid, 'github:example/orca#10', BOT)
+    withKey.dispose()
+
     const db = new SyncDatabase(path)
-    // The official 1.4.285 build knows the four steps before thread_key.
-    expect(migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS.slice(0, 4))).toBe('newer')
-    expect(db.pragma('user_version', { simple: true })).toBe(5)
+    expect(db.pragma('user_version', { simple: true })).toBe(4)
+    expect(
+      db.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'thread_key'").get()
+    ).toBeDefined()
+    // 1.4.285's four steps are this build's four steps, so it opens the file as current, and its
+    // explicit-column writes (which name no thread_key) still land.
+    expect(migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS)).toBe('current')
     db.prepare('UPDATE items SET title = ? WHERE uid = ?').run('by 1.4.285', uid)
+    expect(db.prepare('SELECT thread_key FROM items WHERE uid = ?').get(uid)?.thread_key).toBe(
+      'github:example/orca#10'
+    )
     db.close()
     const store = BotItemsStore.open(path)
-    expect(store.get(uid)?.title).toBe('by 1.4.285')
+    expect(store.get(uid)).toMatchObject({
+      title: 'by 1.4.285',
+      threadKey: 'github:example/orca#10'
+    })
     store.dispose()
   })
 
@@ -150,7 +167,7 @@ describe('items write floor', () => {
         { uid: kept, acts: null },
         { uid, acts: '[]' }
       ],
-      version: 6
+      version: 5
     })
     const reopened = BotItemsStore.open(path)
     expect(reopened.get(uid)).toMatchObject({ title: 'Written by the older build' })
@@ -163,7 +180,7 @@ describe('items write floor', () => {
   it('stays read-only on a file one floor-raising step ahead, and says why in words', () => {
     const { path, uid } = itemsFile()
     migrateAs(path, [...BOT_ITEMS_MIGRATIONS, ADDITIVE, RAISING])
-    expect(readFile(path, floorOf)).toBe(7)
+    expect(readFile(path, floorOf)).toBe(6)
 
     const store = BotItemsStore.open(path)
     expect(store.readOnly).toBe(true)
@@ -203,7 +220,7 @@ describe('items write floor', () => {
         .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'half_done'")
         .get()
     }).toEqual({
-      version: 6,
+      version: 5,
       floor: 4,
       halfDone: undefined
     })

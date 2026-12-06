@@ -8,6 +8,7 @@ import {
   connectorInboundGateMode,
   evaluateConnectorInboundGate
 } from './connector-inbound-gate'
+import { withDiscordWhitelists } from './connector-places'
 
 const bot = (over: Partial<ConnectorBot> = {}): ConnectorBot => ({
   id: 'bot',
@@ -194,6 +195,22 @@ describe('the inbound gate', () => {
       senderId: null,
       enforced: true
     })
+  })
+
+  it('adds Discord people for the gate without changing the hello payload', () => {
+    const hello = bot({ members: ['S1'] })
+    const gate = withDiscordWhitelists(
+      [hello],
+      [{ id: 'bot', members: [{ id: 'd-1', name: 'D', source: 'discord' }] }]
+    )
+    // The wire object is untouched; only the gate's copy carries the Discord row.
+    expect(hello.sharedAppWorkspaces).toBeUndefined()
+    expect(gate[0]?.sharedAppWorkspaces).toContainEqual({
+      source: 'discord',
+      workspaceId: 'discord',
+      members: ['d-1']
+    })
+    expect(withDiscordWhitelists([hello], [{ id: 'bot', members: [] }])[0]).toBe(hello)
   })
 
   it('never blocks a delivery it cannot identify', () => {

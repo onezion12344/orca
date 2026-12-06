@@ -146,20 +146,13 @@ export const BOT_ITEMS_MIGRATIONS: readonly SqliteMigration[] = [
   ALTER TABLE item_links_next RENAME TO item_links;
   CREATE INDEX idx_item_links_ref ON item_links(kind, ref);
   `
-  },
-  // The external thread an item follows (`source:externalId`), so a follow-up there reaches its
-  // worker directly. A nullable column older builds ignore, so its row writers stay compatible; the
-  // partial unique index is open-time DDL (see below), never a step.
-  {
-    raisesWriteFloor: false,
-    sql: `
-  ALTER TABLE items ADD COLUMN thread_key TEXT;
-  `
   }
 ]
 
-// Indexes only, applied on every open rather than as a step: a step would make this file read-only
-// to the previous release. Cross-bot queries read live items of one status from the index alone.
+// Open-time DDL, never a step: a step would bump `user_version`, and official 1.4.285 (still on A1)
+// opens any version above its 4 steps read-only. The nullable `thread_key` column and its partial
+// unique index are invisible to that build's row reader and writer, so a fork file stays writable
+// after a rollback. Cross-bot queries read live items of one status from the index alone.
 const BOT_ITEMS_INDEX_SQL = `
   DROP INDEX IF EXISTS idx_items_needs_you;
   CREATE INDEX IF NOT EXISTS idx_items_needs_you_covering
@@ -172,6 +165,17 @@ const BOT_ITEMS_INDEX_SQL = `
   CREATE UNIQUE INDEX IF NOT EXISTS idx_items_thread_key ON items(thread_key)
     WHERE thread_key IS NOT NULL AND status NOT IN ('done', 'canceled');
 `
+
+/** Adds the nullable `thread_key` column to a file this build opened before the column existed.
+ *  1.4.285 reads rows by known columns, so it neither needs nor misses the column. */
+function ensureThreadKeyColumn(db: SyncDatabase): void {
+  const present = db
+    .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'thread_key'")
+    .get()
+  if (!present) {
+    db.exec('ALTER TABLE items ADD COLUMN thread_key TEXT')
+  }
+}
 
 const ACTIVE_ITEM_LINKS_TRIGGERS_SQL = `
   CREATE INDEX IF NOT EXISTS idx_active_item_links_uid
@@ -259,6 +263,7 @@ const ACTIVE_ITEM_LINKS_TRIGGERS_SQL = `
 export function migrateBotItems(db: SyncDatabase): SqliteSchemaAccess {
   const access = migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS)
   if (access === 'current') {
+    ensureThreadKeyColumn(db)
     db.exec(BOT_ITEMS_INDEX_SQL)
     ensureActiveItemLinksTable(db, ACTIVE_ITEM_LINKS_TRIGGERS_SQL)
   }

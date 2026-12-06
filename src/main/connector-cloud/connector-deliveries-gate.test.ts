@@ -3,6 +3,7 @@ import type { ConnectorDelivery } from '../../shared/connectors/connector-cloud-
 import type { ConnectorInboundGateRecord } from './connector-inbound-gate'
 import type { ThreadDirectPassRoute } from './connector-thread-direct-pass'
 import { dispatchDelivery } from './connector-deliveries'
+import { dispatchBatch } from './connector-delivery-batches'
 import { fakeSeam } from './fake-connector-seam.test-fixture'
 
 const send = (
@@ -122,5 +123,107 @@ describe('dispatchDelivery with the inbound gate and thread direct-pass', () => 
     expect(await dispatched?.done).toEqual({ outcome: 'accepted' })
     expect(delivered).toHaveBeenCalledTimes(1)
     expect(seam.calls.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('gates a batch’s later send with the head start’s bot, before its link exists', () => {
+    const seam = fakeSeam()
+    const conversation = { source: 'github' as const, externalId: 'example/orca#10' }
+    const asker = {
+      userId: '42',
+      role: 'member' as const,
+      place: { kind: 'pull_request' as const, id: 'example/orca#10' },
+      text: 'hello',
+      context: []
+    }
+    const start = {
+      kind: 'start' as const,
+      deliveryId: 's1',
+      expiresAt: Date.now() + 60_000,
+      conversation,
+      agent: 'claude',
+      placeId: Buffer.from(JSON.stringify(['bot', 'b1'])).toString('base64url'),
+      prompt: 'start',
+      asker
+    }
+    const followUp = send({ deliveryId: 's2', conversation, asker, text: 'and this' })
+    const gated: { deliveryId: string; botId?: string | null }[] = []
+    const machine = {
+      runTrigger: async () => false,
+      inboundGate: (delivery: { deliveryId: string }, botId?: string | null) => {
+        gated.push({ deliveryId: delivery.deliveryId, botId })
+        return {
+          ...blocked,
+          deliveryId: delivery.deliveryId,
+          enforced: false,
+          decision: 'would-pass' as const,
+          reason: 'owner' as const
+        }
+      }
+    }
+    dispatchBatch(seam.seam, host, machine, [start, followUp], () => 60_000)
+    // The head resolves its bot from its place; the later send is handed that same bot, because its
+    // own link is only written when the head runs.
+    const byId = new Map(gated.map(({ deliveryId, botId }) => [deliveryId, botId]))
+    expect([...byId.keys()].sort()).toEqual(['s1', 's2'])
+    expect(byId.get('s1')).toBeUndefined()
+    expect(byId.get('s2')).toBe('b1')
+  })
+
+  it('does not mark turn automations in-turn when the worker takes the follow-up', async () => {
+    const seam = fakeSeam()
+    const record = vi.fn(async () => undefined)
+    const machine = {
+      runTrigger: async () => false,
+      turnAutomations: () => ({ note: 'run it', record }),
+      threadDirectPass: () => direct,
+      deliverThreadDirect: async () => ({ outcome: 'accepted' as const })
+    }
+    const dispatched = dispatchDelivery(
+      seam.seam,
+      host,
+      machine,
+      send({
+        automations: [
+          {
+            automationId: 'a1',
+            triggerId: 't1',
+            botId: 'b1',
+            event: { key: 'k1', actorId: 'U1', occurredAt: 1 }
+          }
+        ]
+      }),
+      () => 60_000
+    )
+    expect(await dispatched?.done).toEqual({ outcome: 'accepted' })
+    expect(record).not.toHaveBeenCalled()
+  })
+
+  it('still records turn automations in-turn when the direct pass falls back to triage', async () => {
+    const seam = fakeSeam()
+    const record = vi.fn(async () => undefined)
+    const machine = {
+      runTrigger: async () => false,
+      turnAutomations: () => ({ note: 'run it', record }),
+      threadDirectPass: () => direct,
+      deliverThreadDirect: async () => ({ outcome: 'refused' as const, reason: 'worker_gone' })
+    }
+    const dispatched = dispatchDelivery(
+      seam.seam,
+      host,
+      machine,
+      send({
+        automations: [
+          {
+            automationId: 'a1',
+            triggerId: 't1',
+            botId: 'b1',
+            event: { key: 'k1', actorId: 'U1', occurredAt: 1 }
+          }
+        ]
+      }),
+      () => 60_000
+    )
+    expect(await dispatched?.done).toEqual({ outcome: 'accepted', inTurn: true })
+    expect(record).toHaveBeenCalledTimes(1)
   })
 })

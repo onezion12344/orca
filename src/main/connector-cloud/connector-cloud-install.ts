@@ -13,7 +13,12 @@ import { ConnectorCloud } from './connector-cloud'
 import { resolveConnectorOrigin } from './connector-origin'
 import type { ConnectorGitHubInstallations } from './connector-github-installations'
 import type { ConnectorRuntimeKind } from './connector-machine'
-import { connectorBots, placeLaunchTarget, type ConnectorPlacesStore } from './connector-places'
+import {
+  connectorBots,
+  placeLaunchTarget,
+  withDiscordWhitelists,
+  type ConnectorPlacesStore
+} from './connector-places'
 import { connectorAccount, desktopConnectorTokenMint } from './connector-token-mint'
 import { connectorTriggers, runTriggerDelivery } from './connector-triggers'
 import { hostNeedsConnector } from './connector-connection-need'
@@ -26,7 +31,10 @@ import { cancelConnectorConnectsForAccountChange } from './connector-connect'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { handleThreadMute, type ThreadMuteDeps } from './connector-thread-mute'
 import { threadMuteSaves, threadMuteSaving } from './connector-thread-mute-saves'
-import { readThreadMute } from '../external-conversations/external-conversation-link-writes'
+import {
+  linkedBotId,
+  readThreadMute
+} from '../external-conversations/external-conversation-link-writes'
 import type { ExternalConversationLinkStore } from '../external-conversations/external-conversation-links'
 import path from 'node:path'
 import { connectorInboundGateMode, evaluateConnectorInboundGate } from './connector-inbound-gate'
@@ -126,11 +134,14 @@ export function createConnectorCloud({
       (store.getBots?.() ?? []).some((bot) => bot.github) ? gitHubInstallations.ids() : [],
       runtime.getConnectorCloud()?.cloudFeatures() ?? null
     )
+  // Discord people are added for the gate only; the hello payload stays what the cloud expects.
+  const gateBots = () => withDiscordWhitelists(bots(), store.getBots?.() ?? [])
   const gateMode = connectorInboundGateMode()
   const gateLog = createConnectorInboundGateLog(
     path.join(userDataPath, 'connector-inbound-gate.ndjson')
   )
-  /** The bot a delivery is for: a start's place, or the send's linked chat; null when unknown. */
+  /** The bot a delivery is for: a start's place, or the send's linked chat (thread or bot-chat);
+   *  null when unknown. A batch passes its head's bot instead, before the link exists. */
   const gateBotId = (
     delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' | 'pr_event' }>
   ): string | null => {
@@ -140,8 +151,7 @@ export function createConnectorCloud({
     if (delivery.kind === 'pr_event') {
       return null
     }
-    const thread = readThreadMute(store, delivery.conversation)
-    return thread && thread !== 'not_bot' ? thread.botId : null
+    return linkedBotId(store, delivery.conversation)
   }
   return new ConnectorCloud({
     userDataPath,
@@ -171,7 +181,7 @@ export function createConnectorCloud({
       },
       triggers: () =>
         connectorTriggers(store.listAutomations(), (hookId) => webhooks.pausing(hookId)),
-      inboundGate: (delivery) => {
+      inboundGate: (delivery, batchBotId) => {
         if (gateMode === 'off') {
           return null
         }
@@ -179,9 +189,9 @@ export function createConnectorCloud({
         try {
           const record = evaluateConnectorInboundGate(
             delivery,
-            bots(),
+            gateBots(),
             gateMode,
-            gateBotId(delivery)
+            batchBotId !== undefined ? batchBotId : gateBotId(delivery)
           )
           if (record) {
             gateLog.record(record)

@@ -227,6 +227,21 @@ export function dispatchDelivery(
     request.automations?.length || laterAutomations.length
       ? (machine.turnAutomations?.([...(request.automations ?? []), ...laterAutomations]) ?? null)
       : null
+  // The worker is not the bot's turn: when it accepts, no bot turn ran, so the delivery must not
+  // tell the cloud its automations ran in one. A refusal falls back to triage and records them.
+  let directAccepted = false
+  type DirectDeliver = NonNullable<ConnectorMachine['deliverThreadDirect']>
+  const deliverDirect = machine.deliverThreadDirect
+  const trackedDeliver: DirectDeliver | undefined =
+    direct && deliverDirect
+      ? (route: Parameters<DirectDeliver>[0], followUp: Parameters<DirectDeliver>[1]) =>
+          deliverDirect(route, followUp).then((result) => {
+            if (result.outcome === 'accepted') {
+              directAccepted = true
+            }
+            return result
+          })
+      : undefined
   let done: Promise<ConnectorDeliveryResult>
   switch (delivery.kind) {
     case 'start': {
@@ -245,19 +260,13 @@ export function dispatchDelivery(
         ...reply
       }
       const run = () => settle(async () => (await seam.start(host, key, deliveryId, input)).initial)
-      const handled = directOrTriage(
-        seam,
-        direct,
-        machine.deliverThreadDirect,
-        [agent, target, prompt],
-        run
-      )
+      const handled = directOrTriage(seam, direct, trackedDeliver, [agent, target, prompt], run)
       done = recordedInTurn(
         seam,
         key,
         settle(handled),
         // An admitted receipt may have committed before the automation history was recorded.
-        () => (knownRequest ? prepareAutomations(delivery) : inTurn)
+        () => (directAccepted ? null : knownRequest ? prepareAutomations(delivery) : inTurn)
       )
       break
     }
@@ -274,9 +283,9 @@ export function dispatchDelivery(
         ...reply
       }
       const run = () => settle(() => seam.send(host, key, deliveryId, message))
-      const handled = directOrTriage(seam, direct, machine.deliverThreadDirect, [text], run)
+      const handled = directOrTriage(seam, direct, trackedDeliver, [text], run)
       done = recordedInTurn(seam, key, settle(handled), () =>
-        knownRequest ? prepareAutomations(delivery) : inTurn
+        directAccepted ? null : knownRequest ? prepareAutomations(delivery) : inTurn
       )
       break
     }

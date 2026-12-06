@@ -39,7 +39,9 @@ export function fakeSeam() {
       listener({ kind: 'snapshot', conversations: [] })
       watchers.add(listener)
       return () => watchers.delete(listener)
-    })
+    }),
+    // A turn's automations record against its linked chat; the tests' stubs ignore the value.
+    linkedChat: vi.fn(() => ({}))
   }
   return {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the client calls only these seam members.
