@@ -98,10 +98,15 @@ export function agentChatConcurrencyGovernorFor(
   return governor
 }
 
-/** A session whose process may still exist: a live owner, or a lease recovery has not resolved yet. */
-function sessionMayBeRunning(lease: AgentSessionLease): boolean {
+/** A session whose process may still exist. A lease that is only reserved for a launch that has not
+ *  reached the gate (`new-owner-proving`, no owner process) is the governor's in-flight entry, not an
+ *  already-running chat, so it must not count against another simultaneous launch. */
+export function sessionMayBeRunning(lease: AgentSessionLease): boolean {
   return (
-    agentSessionOwnerObservationIsLive(lease) || lease.unreconciled || lease.handoffStage !== null
+    agentSessionOwnerObservationIsLive(lease) ||
+    lease.unreconciled ||
+    lease.handoffStage === 'recovering' ||
+    (lease.handoffStage === 'new-owner-proving' && lease.ownerProcess !== null)
   )
 }
 

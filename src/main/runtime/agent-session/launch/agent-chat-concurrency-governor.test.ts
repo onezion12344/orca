@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { nativeChatConcurrencyLimit } from '../../../../shared/native-chat/settings/native-chat-concurrency-governor'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
+import type { AgentSessionLease } from '../../../../shared/agent-session/lifecycle/agent-session-record'
+import { agentSessionRecordFixture } from '../../../native-chat/testing/agent-session-record-test-fixture'
 import { isAgentSessionPreSpawnError } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-adapter-errors'
 import {
   AgentChatConcurrencyGovernor,
-  agentChatConcurrencyLimitFromEnv
+  agentChatConcurrencyLimitFromEnv,
+  sessionMayBeRunning
 } from './agent-chat-concurrency-governor'
 
 function harness(options: { limit: number; occupied?: string[]; held?: string[] }) {
@@ -88,14 +92,78 @@ describe('AgentChatConcurrencyGovernor', () => {
     await expectRefused(governor.admit('next'))
   })
 
+  it('admits exactly one of two simultaneous reservations with a cap of one', async () => {
+    // Both launches reserved before either reached the gate, as the acquisition path does.
+    const { governor } = harness({ limit: 1, held: ['a', 'b'] })
+    const results = await Promise.allSettled(
+      ['a', 'b'].map((sessionId) => governor.admit(sessionId))
+    )
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1)
+  })
+
   it('admits at most the cap across simultaneous launches', async () => {
-    // All four reservations exist before any admission, as they do in the acquisition path.
+    // Reservations are held but not running, so they count only once admitted.
     const { governor } = harness({ limit: 2, held: ['a', 'b', 'c', 'd'] })
     const results = await Promise.allSettled(
       ['a', 'b', 'c', 'd'].map((sessionId) => governor.admit(sessionId))
     )
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2)
     expect(results.filter((result) => result.status === 'rejected')).toHaveLength(2)
+  })
+})
+
+describe('sessionMayBeRunning', () => {
+  const base = agentSessionRecordFixture({ sessionId: 's' }).lease
+  const lease = (overrides: Partial<AgentSessionLease>): AgentSessionLease => ({
+    ...base,
+    ...overrides
+  })
+  const ownerProcess = {
+    hostId: LOCAL_EXECUTION_HOST_ID,
+    pid: 1234,
+    processStartTimeMs: null,
+    spawnToken: 'spawn-token'
+  }
+
+  it('counts a live owner', () => {
+    expect(sessionMayBeRunning(lease({ claimStatus: 'live', ownerProcess }))).toBe(true)
+  })
+
+  it('counts a lease recovery has not resolved', () => {
+    expect(sessionMayBeRunning(lease({ unreconciled: true }))).toBe(true)
+  })
+
+  it('counts a recovering handoff', () => {
+    expect(sessionMayBeRunning(lease({ handoffStage: 'recovering' }))).toBe(true)
+  })
+
+  it('does not count a reservation that has not reached the gate', () => {
+    expect(
+      sessionMayBeRunning(
+        lease({
+          claimStatus: 'reserved',
+          handoffStage: 'new-owner-proving',
+          reservedSpawnToken: 'spawn-token'
+        })
+      )
+    ).toBe(false)
+  })
+
+  it('counts a proving handoff once it has an owner process', () => {
+    expect(
+      sessionMayBeRunning(
+        lease({
+          claimStatus: 'reserved',
+          handoffStage: 'new-owner-proving',
+          ownerProcess
+        })
+      )
+    ).toBe(true)
+  })
+
+  it('does not count a released lease', () => {
+    expect(sessionMayBeRunning(base)).toBe(false)
   })
 })
 

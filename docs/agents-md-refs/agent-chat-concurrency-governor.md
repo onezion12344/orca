@@ -6,8 +6,10 @@ many agent CLIs and their MCP servers starting together. It is **off by default*
 
 ## Behaviour
 
-- The host counts its live agent chat sessions (leases the chat runtime reports as owned by a live
-  process) plus launches it has admitted but not yet seen live.
+- The host counts sessions that may be running (a live owner, a lease recovery has not resolved, or
+  a recovering handoff) plus launches it has admitted but not yet seen running. A reservation for a
+  launch that has not reached the gate is not counted as an already-running chat, so simultaneous
+  launches admit up to the cap instead of refusing each other.
 - When a launch would go past the cap, it is **refused before any process starts**. Nothing is
   queued or killed, so no running agent is interrupted and no launch hangs waiting on a stop.
 - Reads (conversation copy, at-rest probes) are not counted or refused; only a spawn is gated.
