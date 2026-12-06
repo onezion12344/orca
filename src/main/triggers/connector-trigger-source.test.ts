@@ -137,7 +137,7 @@ describe('the connector trigger source', () => {
       isAllowlisted: connectorTriggerAllowlisted,
       now: () => 6_000
     })
-    const runs: Array<{ automationId: string; event: AutomationRunEvent }> = []
+    const runs: { automationId: string; event: AutomationRunEvent }[] = []
     const accepted = await runTriggerDelivery(
       {
         automations: [AUTOMATION],

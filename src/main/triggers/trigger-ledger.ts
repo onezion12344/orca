@@ -4,30 +4,20 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import SyncDatabase from '../sqlite/sync-database'
-import type { SqliteBindings, SqliteRow } from '../sqlite/sqlite-statement'
+import type { SqliteBindings } from '../sqlite/sqlite-statement'
 import { hardenSqliteDatabaseFiles } from '../sqlite/harden-database-files'
-import {
-  TRIGGER_ATTEMPT_STATUSES,
-  TRIGGER_EXECUTION_KINDS,
-  isTriggerActorKind,
-  isTriggerSource,
-  isTriggerStatus,
-  type Trigger,
-  type TriggerActor,
-  type TriggerAttempt,
-  type TriggerAttemptStatus,
-  type TriggerEnvelope,
-  type TriggerEval,
-  type TriggerExecutionRef,
-  type TriggerSource,
-  type TriggerStatus
+import type {
+  Trigger,
+  TriggerAttempt,
+  TriggerAttemptStatus,
+  TriggerEnvelope,
+  TriggerEval,
+  TriggerExecutionRef,
+  TriggerSource,
+  TriggerStatus
 } from '../../shared/triggers/trigger'
-import {
-  isTriggerGateDecision,
-  isTriggerGateMode,
-  isTriggerGateReason
-} from '../../shared/triggers/trigger-eval-gate'
 import { migrateTriggerLedger } from './trigger-ledger-schema'
+import { attemptOf, integer, sqliteFlag, triggerOf } from './trigger-ledger-rows'
 
 export type TriggerIngestResult = { trigger: Trigger; duplicate: boolean }
 
@@ -49,115 +39,6 @@ export type TriggerListFilter = {
 
 const DEFAULT_LIST_LIMIT = 100
 const MAX_LIST_LIMIT = 1000
-
-function text(row: SqliteRow, column: string): string {
-  const value = row[column]
-  return typeof value === 'string' ? value : String(value ?? '')
-}
-
-function nullableText(row: SqliteRow, column: string): string | null {
-  const value = row[column]
-  return value === null || value === undefined ? null : typeof value === 'string' ? value : String(value)
-}
-
-function integer(row: SqliteRow, column: string): number | null {
-  const value = row[column]
-  return typeof value === 'number' ? value : typeof value === 'bigint' ? Number(value) : null
-}
-
-function flag(value: boolean): number {
-  return value ? 1 : 0
-}
-
-function parsePayload(value: string): unknown {
-  try {
-    return JSON.parse(value)
-  } catch {
-    return value
-  }
-}
-
-function actorOf(row: SqliteRow): TriggerActor | null {
-  const kind = row.actor_kind
-  const id = nullableText(row, 'actor_id')
-  if (!isTriggerActorKind(kind) || id === null) {
-    return null
-  }
-  return { kind, id, name: nullableText(row, 'actor_name') }
-}
-
-function evalOf(row: SqliteRow): TriggerEval | null {
-  const decision = row.eval_decision
-  const mode = row.eval_mode
-  const reason = nullableText(row, 'eval_reason')
-  const at = integer(row, 'eval_at')
-  if (
-    !isTriggerGateDecision(decision) ||
-    !isTriggerGateMode(mode) ||
-    !isTriggerGateReason(reason) ||
-    at === null
-  ) {
-    return null
-  }
-  return { at, mode, decision, reason, enforced: integer(row, 'eval_enforced') === 1 }
-}
-
-function executionOf(row: SqliteRow): TriggerExecutionRef | null {
-  const kind = TRIGGER_EXECUTION_KINDS.find((entry) => entry === row.execution_kind)
-  const id = nullableText(row, 'execution_id')
-  if (!kind || id === null) {
-    return null
-  }
-  const automationId = nullableText(row, 'execution_automation_id')
-  return {
-    kind,
-    id,
-    ...(automationId === null ? {} : { automationId }),
-    threadKey: nullableText(row, 'execution_thread_key')
-  }
-}
-
-function triggerOf(row: SqliteRow): Trigger {
-  const source = row.source
-  if (!isTriggerSource(source)) {
-    throw new Error('trigger_source_unknown')
-  }
-  const status = isTriggerStatus(row.status) ? row.status : 'received'
-  return {
-    id: text(row, 'id'),
-    source,
-    sourceEventId: text(row, 'source_event_id'),
-    receivedAt: integer(row, 'received_at') ?? 0,
-    actor: actorOf(row),
-    threadKey: nullableText(row, 'thread_key'),
-    human: integer(row, 'human') === 1,
-    addressesAgent: integer(row, 'addresses_agent') === 1,
-    payload: parsePayload(text(row, 'payload')),
-    payloadRef: nullableText(row, 'payload_ref'),
-    status,
-    attempts: integer(row, 'attempts') ?? 0,
-    eval: evalOf(row),
-    execution: executionOf(row),
-    createdAt: integer(row, 'created_at') ?? 0,
-    updatedAt: integer(row, 'updated_at') ?? 0
-  }
-}
-
-function attemptOf(row: SqliteRow): TriggerAttempt | null {
-  const status = TRIGGER_ATTEMPT_STATUSES.find((entry) => entry === row.status)
-  const evalResult = evalOf(row)
-  if (!status || !evalResult) {
-    return null
-  }
-  return {
-    attempt: integer(row, 'attempt') ?? 0,
-    at: integer(row, 'at') ?? 0,
-    status,
-    reason: nullableText(row, 'reason'),
-    eval: evalResult,
-    execution: executionOf(row)
-  }
-}
 
 export class TriggerLedger {
   private constructor(
@@ -209,8 +90,8 @@ export class TriggerLedger {
         envelope.actor?.id ?? null,
         envelope.actor?.name ?? null,
         envelope.threadKey,
-        flag(envelope.human),
-        flag(envelope.addressesAgent),
+        sqliteFlag(envelope.human),
+        sqliteFlag(envelope.addressesAgent),
         JSON.stringify(envelope.payload ?? null),
         envelope.payloadRef ?? null,
         at,
@@ -228,9 +109,7 @@ export class TriggerLedger {
     this.assertWritable()
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      const current = this.db
-        .prepare('SELECT attempts FROM triggers WHERE id = ?')
-        .get(triggerId)
+      const current = this.db.prepare('SELECT attempts FROM triggers WHERE id = ?').get(triggerId)
       if (!current) {
         throw new Error('trigger_not_found')
       }
@@ -253,7 +132,7 @@ export class TriggerLedger {
           evalResult.decision,
           evalResult.reason,
           evalResult.mode,
-          flag(evalResult.enforced),
+          sqliteFlag(evalResult.enforced),
           evalResult.at,
           input.execution?.kind ?? null,
           input.execution?.id ?? null,
@@ -274,7 +153,7 @@ export class TriggerLedger {
           evalResult.decision,
           evalResult.reason,
           evalResult.mode,
-          flag(evalResult.enforced),
+          sqliteFlag(evalResult.enforced),
           evalResult.at,
           input.execution?.kind ?? null,
           input.execution?.id ?? null,
@@ -342,10 +221,7 @@ export class TriggerLedger {
     const sql = `SELECT * FROM triggers${
       where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
     } ORDER BY received_at DESC, id LIMIT ?`
-    return this.db
-      .prepare(sql)
-      .all(...bindings)
-      .map(triggerOf)
+    return this.db.prepare(sql).all(...bindings).map(triggerOf)
   }
 
   attemptsOf(triggerId: string): TriggerAttempt[] {
