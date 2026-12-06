@@ -20,10 +20,10 @@ The cap is per execution host: a remote or WSL runtime enforces its own.
 
 Default: `0` (off). A positive whole number is the maximum live agent chat sessions.
 
-| Lever | Where | Notes |
-| --- | --- | --- |
-| `nativeChatMaxConcurrent` | persisted host settings | Host-owned setting, validated as a non-negative integer. Read by the host that runs the chats. |
-| `ORCA_NATIVE_CHAT_MAX_CONCURRENT` | runtime environment | Overrides the saved setting when it is a whole number ≥ 0; an invalid value is ignored. Convenient for a headless `orca-runtime.service` without a settings UI. |
+| Lever                             | Where                   | Notes                                                                                                                                                           |
+| --------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nativeChatMaxConcurrent`         | persisted host settings | Host-owned setting, validated as a non-negative integer. Read by the host that runs the chats.                                                                  |
+| `ORCA_NATIVE_CHAT_MAX_CONCURRENT` | runtime environment     | Overrides the saved setting when it is a whole number ≥ 0; an invalid value is ignored. Convenient for a headless `orca-runtime.service` without a settings UI. |
 
 Set it on the saved settings through the existing settings API (`settings.update`) or by editing the
 host's settings store; the environment lever is the practical path for a headless small host. After
