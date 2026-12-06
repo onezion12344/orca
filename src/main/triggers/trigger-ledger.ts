@@ -18,6 +18,7 @@ import {
   serializeTriggerJournalEntry,
   type TriggerJournalEntry
 } from './trigger-ledger-journal'
+import { cloneActor, clonePayload, deepFreeze } from './trigger-ledger-immutability'
 
 export type TriggerIngestResult = { trigger: Trigger; duplicate: boolean }
 
@@ -54,6 +55,7 @@ export class TriggerLedger {
   private readonly attempts = new Map<string, TriggerAttempt[]>()
   private writeChain: Promise<void> = Promise.resolve()
   private directoryReady: Promise<void> | null = null
+  private needsLeadingNewline = false
   private readonly ready: Promise<void>
 
   private constructor(private readonly path: string) {
@@ -78,6 +80,8 @@ export class TriggerLedger {
       }
       return
     }
+    // A crash can leave a line with no newline; the next append must start its own line.
+    this.needsLeadingNewline = contents.length > 0 && !contents.endsWith('\n')
     for (const line of contents.split('\n')) {
       if (!line.trim()) {
         continue
@@ -102,7 +106,7 @@ export class TriggerLedger {
       if (this.triggers.has(entry.trigger.id)) {
         return
       }
-      this.triggers.set(entry.trigger.id, entry.trigger)
+      this.triggers.set(entry.trigger.id, deepFreeze(entry.trigger))
       this.byEvent.set(
         eventKey(entry.trigger.source, entry.trigger.sourceEventId),
         entry.trigger.id
@@ -114,7 +118,10 @@ export class TriggerLedger {
       return
     }
     if (entry.kind === 'exhausted') {
-      this.triggers.set(entry.triggerId, { ...trigger, status: 'exhausted', updatedAt: entry.at })
+      this.triggers.set(
+        entry.triggerId,
+        deepFreeze({ ...trigger, status: 'exhausted', updatedAt: entry.at })
+      )
       return
     }
     const attempt = entry.attempt
@@ -122,16 +129,19 @@ export class TriggerLedger {
     if (history.some((known) => known.attempt === attempt.attempt)) {
       return
     }
-    history.push(attempt)
+    history.push(deepFreeze(attempt))
     this.attempts.set(entry.triggerId, history)
-    this.triggers.set(entry.triggerId, {
-      ...trigger,
-      status: attempt.status,
-      attempts: attempt.attempt,
-      eval: attempt.eval,
-      execution: attempt.execution,
-      updatedAt: attempt.at
-    })
+    this.triggers.set(
+      entry.triggerId,
+      deepFreeze({
+        ...trigger,
+        status: attempt.status,
+        attempts: attempt.attempt,
+        eval: attempt.eval,
+        execution: attempt.execution,
+        updatedAt: attempt.at
+      })
+    )
   }
 
   /** A Trigger already stored under the same source event is returned untouched; its payload never changes. */
@@ -148,11 +158,11 @@ export class TriggerLedger {
         source: envelope.source,
         sourceEventId: envelope.sourceEventId,
         receivedAt: envelope.receivedAt,
-        actor: envelope.actor,
+        actor: cloneActor(envelope.actor),
         threadKey: envelope.threadKey,
         human: envelope.human,
         addressesAgent: envelope.addressesAgent,
-        payload: envelope.payload,
+        payload: clonePayload(envelope.payload),
         payloadRef: envelope.payloadRef ?? null,
         status: 'received',
         attempts: 0,
@@ -253,6 +263,8 @@ export class TriggerLedger {
     }
     this.directoryReady ??= mkdir(dirname(this.path), { recursive: true }).then(() => undefined)
     await this.directoryReady
-    await appendFile(this.path, serializeTriggerJournalEntry(entry), 'utf8')
+    const line = `${this.needsLeadingNewline ? '\n' : ''}${serializeTriggerJournalEntry(entry)}`
+    await appendFile(this.path, line, 'utf8')
+    this.needsLeadingNewline = false
   }
 }

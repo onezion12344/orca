@@ -33,6 +33,7 @@ function harness(options: { mode?: TriggerGateMode; allowlisted?: boolean } = {}
     execution: { kind: 'automation_run', id: 'run-1', threadKey: 'slack:T1:C1:111.222' }
   }
   let outcome: TriggerExecutionOutcome = executed
+  let throwError: Error | null = null
   const pipeline = new TriggerPipeline({
     ledger,
     mode: () => mode,
@@ -47,8 +48,12 @@ function harness(options: { mode?: TriggerGateMode; allowlisted?: boolean } = {}
     setMode: (next: TriggerGateMode) => (mode = next),
     setAllowlisted: (next: boolean) => (allowlisted = next),
     setOutcome: (next: TriggerExecutionOutcome) => (outcome = next),
+    setThrow: (next: Error | null) => (throwError = next),
     execute: async (trigger: { id: string }) => {
       calls.push(trigger.id)
+      if (throwError) {
+        throw throwError
+      }
       return outcome
     }
   }
@@ -154,5 +159,83 @@ describe('the trigger pipeline', () => {
     expect(allowed.executed).toBe(true)
     expect(allowed.trigger.eval).toMatchObject({ reason: 'allowlisted' })
     expect(h.calls).toHaveLength(2)
+  })
+
+  it('records an executor throw as failed, and a redelivery recovers it', async () => {
+    const h = harness()
+    h.setThrow(new Error('boom'))
+    const failed = await h.pipeline.intake(ENVELOPE, h.execute)
+    expect(failed).toMatchObject({ executed: false, duplicate: false })
+    expect(failed.trigger).toMatchObject({ status: 'failed', attempts: 1 })
+    expect((await h.ledger.attemptsOf(failed.trigger.id))[0]).toMatchObject({
+      status: 'failed',
+      reason: 'boom'
+    })
+
+    h.setThrow(null)
+    const recovered = await h.pipeline.intake(ENVELOPE, h.execute)
+    expect(recovered).toMatchObject({ duplicate: true, executed: true })
+    expect(recovered.trigger).toMatchObject({ status: 'executed', attempts: 2 })
+    expect(h.calls).toHaveLength(2)
+  })
+
+  it('attempts a Trigger a crash left received between ingest and attempt', async () => {
+    const h = harness()
+    const { trigger } = await h.ledger.ingest(ENVELOPE)
+    expect(trigger).toMatchObject({ status: 'received', attempts: 0 })
+
+    const recovered = await h.pipeline.intake(ENVELOPE, h.execute)
+    expect(recovered).toMatchObject({ duplicate: true, executed: true })
+    expect(recovered.trigger).toMatchObject({ status: 'executed', attempts: 1 })
+    expect(h.calls).toHaveLength(1)
+  })
+
+  it('tries a failed or skipped redelivery again while budget remains', async () => {
+    const h = harness()
+    h.setOutcome({ kind: 'failed', reason: 'transient' })
+    const failed = await h.pipeline.intake(ENVELOPE, h.execute)
+    expect(failed.trigger.status).toBe('failed')
+    h.setOutcome({ kind: 'executed', execution: { kind: 'automation_run', id: 'run-2' } })
+    const recovered = await h.pipeline.intake(ENVELOPE, h.execute)
+    expect(recovered).toMatchObject({ duplicate: true, executed: true })
+    expect(recovered.trigger).toMatchObject({ status: 'executed', attempts: 2 })
+
+    const skipped = harness()
+    skipped.setOutcome({ kind: 'skipped', reason: 'automation_not_listening' })
+    const skippedOnce = await skipped.pipeline.intake(ENVELOPE, skipped.execute)
+    expect(skippedOnce.trigger.status).toBe('skipped')
+    skipped.setOutcome({ kind: 'executed', execution: { kind: 'automation_run', id: 'run-3' } })
+    const skippedAgain = await skipped.pipeline.intake(ENVELOPE, skipped.execute)
+    expect(skippedAgain).toMatchObject({ duplicate: true, executed: true })
+    expect(skippedAgain.trigger.attempts).toBe(2)
+  })
+
+  it('keeps executed, blocked and exhausted Triggers final on redelivery', async () => {
+    const executed = harness()
+    await executed.pipeline.intake(ENVELOPE, executed.execute)
+    const executedAgain = await executed.pipeline.intake(ENVELOPE, executed.execute)
+    expect(executedAgain).toMatchObject({ duplicate: true, executed: true })
+    expect(executed.calls).toHaveLength(1)
+
+    const blocked = harness({ mode: 'enforce' })
+    const unaddressed = { ...ENVELOPE, addressesAgent: false }
+    await blocked.pipeline.intake(unaddressed, blocked.execute)
+    const blockedAgain = await blocked.pipeline.intake(unaddressed, blocked.execute)
+    expect(blockedAgain).toMatchObject({ duplicate: true, blocked: true, executed: false })
+    expect(blocked.calls).toHaveLength(0)
+
+    const exhausted = harness()
+    exhausted.setOutcome({ kind: 'failed', reason: 'nope' })
+    let last = await exhausted.pipeline.intake(ENVELOPE, exhausted.execute)
+    for (let attempt = 2; attempt <= DEFAULT_TRIGGER_MAX_ATTEMPTS; attempt++) {
+      last = await exhausted.pipeline.retry(last.trigger.id, exhausted.execute)
+    }
+    expect(last.trigger).toMatchObject({ status: 'failed', attempts: DEFAULT_TRIGGER_MAX_ATTEMPTS })
+    const atBudget = await exhausted.pipeline.intake(ENVELOPE, exhausted.execute)
+    expect(atBudget).toMatchObject({ duplicate: true, exhausted: true, executed: false })
+    expect(atBudget.trigger.status).toBe('exhausted')
+    const final = await exhausted.pipeline.intake(ENVELOPE, exhausted.execute)
+    expect(final).toMatchObject({ duplicate: true, exhausted: true, executed: false })
+    expect(exhausted.calls).toHaveLength(DEFAULT_TRIGGER_MAX_ATTEMPTS)
   })
 })

@@ -57,6 +57,11 @@ function result(trigger: Trigger, patch: Partial<TriggerRunResult> = {}): Trigge
   }
 }
 
+/** A Trigger no attempt finished: a redelivery may try it again (downstream event keys dedupe). */
+function isResumable(trigger: Trigger): boolean {
+  return trigger.status === 'received' || trigger.status === 'failed' || trigger.status === 'skipped'
+}
+
 export class TriggerPipeline {
   private readonly now: () => number
   readonly maxAttempts: number
@@ -69,7 +74,7 @@ export class TriggerPipeline {
   /** Stores the event if it is new, then evaluates and (when the gate allows) executes it once. */
   async intake(envelope: TriggerEnvelope, execute: TriggerExecutor): Promise<TriggerRunResult> {
     const { trigger, duplicate } = await this.deps.ledger.ingest(envelope)
-    if (duplicate) {
+    if (duplicate && !isResumable(trigger)) {
       return result(trigger, {
         executed: trigger.status === 'executed',
         duplicate: true,
@@ -77,7 +82,8 @@ export class TriggerPipeline {
         exhausted: trigger.status === 'exhausted'
       })
     }
-    return await this.attempt(trigger, execute)
+    const outcome = await this.attempt(trigger, execute)
+    return duplicate ? { ...outcome, duplicate: true } : outcome
   }
 
   /** Re-runs a failed or skipped Trigger with the decision it already passed. */
@@ -126,7 +132,22 @@ export class TriggerPipeline {
       })
       return result(blocked, { blocked: true })
     }
-    const outcome = await execute(trigger)
+    let outcome: TriggerExecutionOutcome
+    try {
+      outcome = await execute(trigger)
+    } catch (error) {
+      // An executor that throws must still move the Trigger out of 'received', or no redelivery
+      // could ever recover it.
+      console.warn('[triggers] trigger execution failed', error)
+      const failed = await this.deps.ledger.appendAttempt(trigger.id, {
+        at: this.now(),
+        status: 'failed',
+        reason: error instanceof Error && error.message ? error.message : 'executor_threw',
+        eval: evalResult,
+        execution: null
+      })
+      return result(failed)
+    }
     const status: TriggerAttemptStatus =
       outcome.kind === 'executed' ? 'executed' : outcome.kind === 'skipped' ? 'skipped' : 'failed'
     const updated = await this.deps.ledger.appendAttempt(trigger.id, {

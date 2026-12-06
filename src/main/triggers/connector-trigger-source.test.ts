@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
 import { webhookActorId, webhookRuleId } from '../../shared/connector-webhook-contract'
@@ -44,7 +47,11 @@ function slackDelivery() {
 }
 
 const ledgers: TriggerLedger[] = []
-afterEach(() => ledgers.splice(0))
+const dirs: string[] = []
+afterEach(() => {
+  ledgers.splice(0)
+  dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }))
+})
 
 describe('the connector trigger source', () => {
   it('declares a person, an addressing mention, and the thread', () => {
@@ -211,5 +218,36 @@ describe('the connector trigger source', () => {
       status: 'skipped',
       reason: 'no_rule'
     })
+  })
+
+  it('runs the legacy path when the ledger cannot be written', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'trigger-ledger-unwritable-'))
+    dirs.push(dir)
+    const blocker = join(dir, 'not-a-directory')
+    writeFileSync(blocker, 'x')
+    const ledger = TriggerLedger.open(join(blocker, 'triggers.jsonl'))
+    ledgers.push(ledger)
+    const pipeline = new TriggerPipeline({
+      ledger,
+      mode: () => 'shadow',
+      isAllowlisted: connectorTriggerAllowlisted,
+      now: () => 6_000
+    })
+    const runs: string[] = []
+    const accepted = await runTriggerDelivery(
+      {
+        automations: [AUTOMATION],
+        bots: [BOT],
+        webhook: async () => false,
+        run: async (automationId) => {
+          runs.push(automationId)
+          return { id: 'run-legacy' }
+        },
+        triggers: pipeline
+      },
+      slackDelivery()
+    )
+    expect(accepted).toBe(true)
+    expect(runs).toEqual(['auto-1'])
   })
 })

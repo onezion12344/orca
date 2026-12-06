@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -153,5 +153,36 @@ describe('the trigger ledger', () => {
     expect(await reopened.attemptsOf(trigger.id)).toHaveLength(1)
     await reopened.flush()
     expect(journalLines(path)).toHaveLength(3)
+  })
+
+  it('keeps the in-memory payload isolated from the caller and frozen', async () => {
+    const payload = { text: 'please look' }
+    const { trigger } = await TriggerLedger.open(':memory:').ingest({ ...ENVELOPE, payload })
+
+    payload.text = 'mutated after ingest'
+    expect(trigger.payload).toEqual({ text: 'please look' })
+    expect(Object.isFrozen(trigger)).toBe(true)
+    expect(Object.isFrozen(trigger.payload)).toBe(true)
+  })
+
+  it('starts the first append on its own line after a torn trailing line', async () => {
+    const path = tempPath()
+    const torn = '{"kind":"ingest","at":1,"trig'
+    writeFileSync(path, torn)
+
+    const first = TriggerLedger.open(path)
+    const { trigger } = await first.ingest(ENVELOPE)
+    await first.flush()
+
+    const reopened = TriggerLedger.open(path)
+    expect(await reopened.get(trigger.id)).toMatchObject({
+      status: 'received',
+      payload: { text: 'please look' }
+    })
+    expect(await reopened.bySourceEvent('slack', 'delivery-1')).not.toBeNull()
+    await reopened.flush()
+    const lines = journalLines(path)
+    expect(lines[0]).toBe(torn)
+    expect(lines[1]).toContain(trigger.id)
   })
 })

@@ -215,11 +215,18 @@ export async function runTriggerDelivery(
   const event = triggerRunEvent(deps.automations, deps.bots, delivery)
   if (deps.triggers) {
     const envelope = connectorTriggerEnvelope(delivery, event, Date.now())
-    if (!envelope) {
-      return false
+    if (envelope) {
+      try {
+        const outcome = await deps.triggers.intake(envelope, connectorTriggerExecutor(deps))
+        return outcome.executed
+      } catch (error) {
+        // A broken ledger must not refuse work the automation would have run.
+        console.warn(
+          '[triggers] ledger write failed; running the delivery without a Trigger record',
+          error
+        )
+      }
     }
-    const outcome = await deps.triggers.intake(envelope, connectorTriggerExecutor(deps))
-    return outcome.executed
   }
   if (!event) {
     return false
