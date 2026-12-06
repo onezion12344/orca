@@ -64,8 +64,7 @@ export const BOT_GATE_HANDLERS: Record<string, CommandHandler> = {
       throw new RuntimeClientError('invalid_argument', '--since is later than --until.')
     }
     const logPath =
-      getOptionalStringFlag(flags, 'log') ??
-      path.join(client.userDataPath, GATE_LOG_NAME)
+      getOptionalStringFlag(flags, 'log') ?? path.join(client.userDataPath, GATE_LOG_NAME)
     const result = summarizeConnectorInboundGate(
       readConnectorInboundGateRecords(logPath),
       since,

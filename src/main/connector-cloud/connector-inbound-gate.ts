@@ -62,9 +62,7 @@ export function connectorInboundGateMode(
   return value === 'off' || value === 'enforce' ? value : 'shadow'
 }
 
-export function isGateableDelivery(
-  delivery: ConnectorDelivery
-): delivery is GateableDelivery {
+export function isGateableDelivery(delivery: ConnectorDelivery): delivery is GateableDelivery {
   return delivery.kind === 'start' || delivery.kind === 'send'
 }
 

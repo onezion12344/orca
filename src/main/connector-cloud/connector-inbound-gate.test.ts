@@ -75,18 +75,10 @@ describe('the inbound gate', () => {
 
   it('passes a stranger who explicitly mentions the bot', () => {
     expect(
-      evaluateConnectorInboundGate(
-        start({ asker: asker(), mentioned: true }),
-        [bot()],
-        'enforce'
-      )
+      evaluateConnectorInboundGate(start({ asker: asker(), mentioned: true }), [bot()], 'enforce')
     ).toMatchObject({ decision: 'would-pass', reason: 'mentioned' })
     expect(
-      evaluateConnectorInboundGate(
-        start({ asker: asker(), bareMention: true }),
-        [bot()],
-        'enforce'
-      )
+      evaluateConnectorInboundGate(start({ asker: asker(), bareMention: true }), [bot()], 'enforce')
     ).toMatchObject({ decision: 'would-pass', reason: 'mentioned' })
   })
 
@@ -97,19 +89,19 @@ describe('the inbound gate', () => {
       conversation: { source: 'github', externalId: 'o/r#1' },
       asker: asker({ userId: '42', place: { kind: 'pull_request', id: 'o/r#1' } })
     })
-    expect(evaluateConnectorInboundGate(github, [shared('github', ['42'])], 'enforce')).toMatchObject(
-      { decision: 'would-pass', reason: 'whitelisted' }
-    )
-    expect(evaluateConnectorInboundGate(github, [shared('linear', ['42'])], 'enforce')).toMatchObject(
-      { decision: 'would-block', reason: 'not_whitelisted_unmentioned' }
-    )
+    expect(
+      evaluateConnectorInboundGate(github, [shared('github', ['42'])], 'enforce')
+    ).toMatchObject({ decision: 'would-pass', reason: 'whitelisted' })
+    expect(
+      evaluateConnectorInboundGate(github, [shared('linear', ['42'])], 'enforce')
+    ).toMatchObject({ decision: 'would-block', reason: 'not_whitelisted_unmentioned' })
     const linear = start({
       conversation: { source: 'linear', externalId: 'ENG-42' },
       asker: asker({ userId: 'u-9', place: { kind: 'issue', id: 'ENG-42' } })
     })
-    expect(evaluateConnectorInboundGate(linear, [shared('linear', ['u-9'])], 'enforce')).toMatchObject(
-      { decision: 'would-pass', reason: 'whitelisted' }
-    )
+    expect(
+      evaluateConnectorInboundGate(linear, [shared('linear', ['u-9'])], 'enforce')
+    ).toMatchObject({ decision: 'would-pass', reason: 'whitelisted' })
     const discord = start({
       conversation: { source: 'discord', externalId: 'g:c' },
       asker: asker({ userId: 'd-1' })

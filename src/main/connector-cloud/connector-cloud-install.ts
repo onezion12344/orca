@@ -28,10 +28,7 @@ import { threadMuteSaves, threadMuteSaving } from './connector-thread-mute-saves
 import { readThreadMute } from '../external-conversations/external-conversation-link-writes'
 import type { ExternalConversationLinkStore } from '../external-conversations/external-conversation-links'
 import path from 'node:path'
-import {
-  connectorInboundGateMode,
-  evaluateConnectorInboundGate
-} from './connector-inbound-gate'
+import { connectorInboundGateMode, evaluateConnectorInboundGate } from './connector-inbound-gate'
 import { createConnectorInboundGateLog } from './connector-inbound-gate-log'
 
 // A slow GitHub read holds the first hello only this long; a later answer still says a new one.

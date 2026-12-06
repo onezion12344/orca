@@ -14,10 +14,7 @@ import type { ExternalConversationSeam } from '../external-conversations/externa
 import { placeLaunchTarget } from './connector-places'
 import type { ConnectorMachine } from './connector-machine'
 import { mutedDeliveryResult } from './connector-thread-mute'
-import {
-  connectorInboundGateBlocks,
-  isGateableDelivery
-} from './connector-inbound-gate'
+import { connectorInboundGateBlocks, isGateableDelivery } from './connector-inbound-gate'
 import { isFollowUpDelivery } from './connector-thread-direct-pass'
 import type { Delivery } from '../external-conversations/external-conversation-types'
 import type { TurnAutomations } from './connector-turn-automations'

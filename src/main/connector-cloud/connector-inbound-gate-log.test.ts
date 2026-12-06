@@ -34,7 +34,15 @@ describe('the inbound gate shadow log', () => {
     const log = createConnectorInboundGateLog(logPath)
     log.record(record({ at: 1_000 }))
     log.record(record({ at: 2_000, decision: 'would-pass', reason: 'owner', senderRole: 'owner' }))
-    log.record(record({ at: 3_000, source: 'github', reason: 'mentioned', mentioned: true, decision: 'would-pass' }))
+    log.record(
+      record({
+        at: 3_000,
+        source: 'github',
+        reason: 'mentioned',
+        mentioned: true,
+        decision: 'would-pass'
+      })
+    )
     log.record(record({ at: 9_000, source: 'github', enforced: true }))
     log.close()
 

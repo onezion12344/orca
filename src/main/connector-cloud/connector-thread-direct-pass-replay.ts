@@ -3,10 +3,7 @@
 // takes part, so the comparison can run before the fork is deployed.
 import type { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
 import type { ThreadKeySource } from '../bots/bot-items-thread-key'
-import {
-  planThreadDirectPass,
-  type ThreadDirectPassItem
-} from './connector-thread-direct-pass'
+import { planThreadDirectPass, type ThreadDirectPassItem } from './connector-thread-direct-pass'
 
 /** One recorded turn: billed input (cache included), output, and wall-clock from prompt to last token. */
 export type RecordedTurnMeasurement = {
