@@ -104,7 +104,7 @@ describe('the connector trigger source', () => {
     })
   })
 
-  it('allowlists the owner when the source says the event is theirs', () => {
+  it('allowlists the owner when the source says the event is theirs', async () => {
     const event: AutomationRunEvent = {
       triggerId: 'rule-1',
       source: 'github',
