@@ -59,7 +59,9 @@ function result(trigger: Trigger, patch: Partial<TriggerRunResult> = {}): Trigge
 
 /** A Trigger no attempt finished: a redelivery may try it again (downstream event keys dedupe). */
 function isResumable(trigger: Trigger): boolean {
-  return trigger.status === 'received' || trigger.status === 'failed' || trigger.status === 'skipped'
+  return (
+    trigger.status === 'received' || trigger.status === 'failed' || trigger.status === 'skipped'
+  )
 }
 
 export class TriggerPipeline {
