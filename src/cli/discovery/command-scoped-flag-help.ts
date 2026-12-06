@@ -24,6 +24,10 @@ const COMMAND_SCOPED_FLAG_HELP: Record<string, Record<string, string>> = {
   },
   'bot item comment': { text: "--text <text>          The comment's text" },
   'bot item link': { ref: '--ref <ref>            A worker, PR, URL or file to link' },
+  'bot item thread-key': {
+    thread: '--thread <key>         source:externalId of the thread follow-ups arrive on',
+    clear: '--clear                Stop routing that thread to this item'
+  },
   'bot item list': { cursor: '--cursor <c>           Cursor printed with the previous page' },
   'agent list': {
     state: '--state <state>        Only agents in this state: working, blocked, waiting or done'

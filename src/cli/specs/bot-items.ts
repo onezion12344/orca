@@ -126,6 +126,20 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
     ]
   },
   {
+    path: ['bot', 'item', 'thread-key'],
+    hidden: true,
+    summary: 'Route follow-ups on an external thread straight to this item’s worker',
+    usage: 'orca bot item thread-key <id> --thread <source:externalId> | --clear [--json]',
+    allowedFlags: [...WRITE_FLAGS, 'id', 'thread', 'clear'],
+    booleanFlags: ['clear'],
+    positionalArgs: ['id'],
+    notes: [
+      ...ITEM_NOTES,
+      'The key names the external thread exactly as the connector addresses it: github:owner/repo#12, slack:T0123:C0123:1700000000.000000:U0BOT, linear:ENG-42. GitHub names match case-insensitively. One open item owns a thread; a closed item frees it.',
+      'With the thread-key direct-pass on, a follow-up the connector delivers on that thread goes to the item’s worker instead of re-entering triage. Set it when the item’s worker has an external thread (a PR or issue).'
+    ]
+  },
+  {
     path: ['bot', 'item', 'list'],
     hidden: true,
     summary: "List a bot's items, newest change first",

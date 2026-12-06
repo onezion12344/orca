@@ -200,3 +200,30 @@ function displayText(text: string): string {
   const cut = text.slice(0, max)
   return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
 }
+
+/** The gate's view of a hello: Discord people are added from the raw bot rows, because the wire
+ *  payload must not grow a source the cloud did not ask for. Discord is not Slack, so `members`
+ *  never holds these ids. */
+export function withDiscordWhitelists(
+  bots: readonly ConnectorBot[],
+  raw: readonly Pick<Bot, 'id' | 'members'>[]
+): ConnectorBot[] {
+  return bots.map((bot) => {
+    const people = [
+      ...new Set(
+        botMembersFrom(raw.find((entry) => entry.id === bot.id)?.members ?? [], 'discord').map(
+          (member) => member.id
+        )
+      )
+    ]
+    return people.length === 0
+      ? bot
+      : {
+          ...bot,
+          sharedAppWorkspaces: [
+            ...(bot.sharedAppWorkspaces ?? []),
+            { source: 'discord' as const, workspaceId: 'discord', members: people }
+          ]
+        }
+  })
+}

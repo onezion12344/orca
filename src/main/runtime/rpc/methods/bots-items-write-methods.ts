@@ -5,7 +5,8 @@ import {
   BotItemsComment,
   BotItemsDone,
   BotItemsLink,
-  BotItemsSet
+  BotItemsSet,
+  BotItemsThreadKey
 } from '../../../../shared/rpc-contract/bots-items-params'
 
 import { botItemAskAdvice } from '../../../../shared/bots/bot-item-ask-advice'
@@ -18,9 +19,10 @@ import { addItem } from './bots-items-add'
 import { admitBotItemFiles } from './bots-items-bot-files'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { assertBotItemSetInput, assertBotItemVersion } from '../../../bots/bot-items-edits'
-import { assertBotItemAttach, assertBotItemOwnerWrite } from '../../../bots/bot-items-tables'
 import {
+  assertBotItemAttach,
   assertBotItemLinkRoom,
+  assertBotItemOwnerWrite,
   linkWords,
   type BotItemLinkInput
 } from '../../../bots/bot-items-input'
@@ -32,6 +34,7 @@ import { commentAsMaker, requireMakerCommentChat } from './bots-items-maker-comm
 import { runtimeChatHost } from '../../../external-conversations/external-conversation-chat'
 import { closingChatActsFor } from './bots-items-close-acts-for'
 import { parseItemLink, resolveItem, writeResult, writerOf } from './bots-items-write-support'
+import { parseThreadKey, threadKeyOf } from '../../../bots/bot-items-thread-key'
 
 const ADD = defineMethod({
   name: 'bots.items.add',
@@ -231,4 +234,28 @@ function startersOf(
   )
 }
 
-export const BOT_ITEMS_WRITE_METHODS = [ADD, SET, COMMENT, DONE, CANCEL, LINK]
+const THREAD_KEY = defineMethod({
+  name: 'bots.items.thread-key',
+  permission: 'workspace',
+  params: BotItemsThreadKey,
+  handler: async (params, context) => {
+    const writer = writerOf(params, context)
+    const store = context.runtime.botItems.store()
+    const item = await resolveItem(store, params.item)
+    const threadKey = params.threadKey === null ? null : parseThreadKey(params.threadKey)
+    if (params.threadKey !== null && !threadKey) {
+      throw new BotItemError(
+        'invalid_argument',
+        'A thread key is source:externalId, where source is slack, discord, linear or github.'
+      )
+    }
+    const outcome = await store.setThreadKey(
+      item.uid,
+      threadKey ? threadKeyOf(threadKey.source, threadKey.externalId) : null,
+      writer.actor
+    )
+    return writeResult(context, outcome, writer)
+  }
+})
+
+export const BOT_ITEMS_WRITE_METHODS = [ADD, SET, COMMENT, DONE, CANCEL, LINK, THREAD_KEY]
