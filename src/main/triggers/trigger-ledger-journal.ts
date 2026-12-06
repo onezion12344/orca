@@ -63,7 +63,13 @@ function evalOf(value: unknown): TriggerEval | null {
   ) {
     return null
   }
-  return { at, mode: result.mode, decision: result.decision, reason, enforced: result.enforced === true }
+  return {
+    at,
+    mode: result.mode,
+    decision: result.decision,
+    reason,
+    enforced: result.enforced === true
+  }
 }
 
 function executionOf(value: unknown): TriggerExecutionRef | null {
