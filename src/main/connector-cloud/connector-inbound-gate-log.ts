@@ -7,8 +7,6 @@ import type {
   ConnectorInboundGateSummary
 } from './connector-inbound-gate'
 
-export type { ConnectorInboundGateSummary } from './connector-inbound-gate'
-
 const MAX_BYTES = 16 * 1024 * 1024
 const MAX_FILES = 3
 const BATCH_WINDOW_MS = 250

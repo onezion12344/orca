@@ -12,7 +12,7 @@ export const ITEM_109 = {
 // Set to the pull request this experiment opens; Stage B stores it on the live item.
 export const ITEM_109_THREAD = {
   source: 'github',
-  externalId: 'light-sheep/orca#10'
+  externalId: 'example/orca#10'
 } as const
 
 export const RECORDED_THREAD_FOLLOW_UPS: RecordedThreadFollowUp[] = [

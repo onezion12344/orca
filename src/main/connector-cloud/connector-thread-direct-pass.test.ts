@@ -6,7 +6,7 @@ import { RECORDED_THREAD_FOLLOW_UPS } from './connector-thread-direct-pass-repla
 
 const followUp = (
   source = 'github',
-  externalId = 'light-sheep/orca#10'
+  externalId = 'example/orca#10'
 ): Extract<ConnectorDelivery, { kind: 'send' }> => ({
   kind: 'send',
   deliveryId: 'd1',
@@ -21,7 +21,7 @@ describe('thread-key direct pass', () => {
   it('routes a follow-up on a followed thread to the item worker', () => {
     expect(planThreadDirectPass(followUp(), () => item)).toEqual({
       kind: 'direct',
-      threadKey: 'github:light-sheep/orca#10',
+      threadKey: 'github:example/orca#10',
       itemUid: 'u1',
       itemNumber: 109,
       dispatchId: 'ctx_1'
