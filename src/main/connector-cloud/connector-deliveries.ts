@@ -5,10 +5,7 @@ import {
   type ConnectorConversation,
   type ConnectorDeliveryResult
 } from '../../shared/connectors/connector-cloud-contract'
-import {
-  connectorThreadNote,
-  type ConnectorMessageTiming
-} from '../../shared/connector-asker-prompt'
+import { connectorThreadNote } from '../../shared/connector-asker-prompt'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
 import { placeLaunchTarget } from './connector-places'
@@ -16,8 +13,12 @@ import type { ConnectorMachine } from './connector-machine'
 import { mutedDeliveryResult } from './connector-thread-mute'
 import type { Delivery } from '../external-conversations/external-conversation-types'
 import { recordedInTurn } from './connector-delivery-automations'
-import { deliveryNote } from './connector-delivery-notes'
-import { admitInboundDelivery } from './connector-delivery-admission'
+import { deliveryNote, sentTiming } from './connector-delivery-notes'
+import {
+  admitInboundDelivery,
+  directOrTriage,
+  planDirectDelivery
+} from './connector-delivery-admission'
 
 export type DispatchedDelivery = {
   deliveryId: string
@@ -76,19 +77,10 @@ export type ThreadDelivery = Exclude<
 const requestText = (delivery: RequestDelivery) =>
   delivery.kind === 'start' ? delivery.prompt : delivery.text
 
-function sentTiming(
-  delivery: RequestDelivery,
-  msLeft: (expiresAt: number) => number
-): { sent?: ConnectorMessageTiming } {
-  if (delivery.askedAt === undefined) {
-    return {}
-  }
-  const cloudNow = delivery.expiresAt - msLeft(delivery.expiresAt)
-  return {
-    sent: { askedAt: delivery.askedAt, waitedMs: Math.max(0, cloudNow - delivery.askedAt) }
-  }
-}
-
+/**
+ * `reentered` marks the same delivery coming back after its thread's mute decided to send it: its
+ * gate decision was already recorded, so only the routing runs again.
+ */
 export function dispatchDelivery(
   seam: ExternalConversationSeam,
   host: ExternalConversationHost,
@@ -97,7 +89,8 @@ export function dispatchDelivery(
   msLeft: (expiresAt: number) => number,
   later: readonly SendDelivery[] = [],
   outboxAccount: string | null = null,
-  carriedBefore?: Promise<boolean>
+  carriedBefore?: Promise<boolean>,
+  reentered = false
 ): DispatchedDelivery | null {
   const parsed = ConnectorDelivery.safeParse(raw)
   if (!parsed.success) {
@@ -124,19 +117,18 @@ export function dispatchDelivery(
   if (msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs) {
     return refuse(deliveryId, { outcome: 'expired' })
   }
-  const admission = admitInboundDelivery(machine, delivery)
+  const startTarget = delivery.kind === 'start' ? placeLaunchTarget(delivery.placeId) : null
+  if (delivery.kind === 'start' && !startTarget) {
+    return refuse(deliveryId, { outcome: 'unsupported' })
+  }
+  // Read before the gate: a delivery this machine already ran replays its receipt, and recording its
+  // gate decision again would double every shadow count.
+  const knownRequest =
+    (delivery.kind === 'start' || delivery.kind === 'send') &&
+    seam.receipts.known(delivery.conversation, deliveryId)
+  const admission = admitInboundDelivery(machine, delivery, reentered || knownRequest)
   if (admission.kind === 'refuse') {
     return refuse(deliveryId, admission.result)
-  }
-  if (admission.kind === 'direct') {
-    const deliver = machine.deliverThreadDirect
-    const done = deliver
-      ? settle(() => deliver(admission.route, admission.delivery))
-      : Promise.resolve({
-          outcome: 'refused' as const,
-          reason: 'thread_direct_pass_unwired'
-        })
-    return { deliveryId, received: true, done, waitForAdmission: true }
   }
   if (delivery.kind === 'trigger') {
     const done = settle(async () =>
@@ -169,10 +161,6 @@ export function dispatchDelivery(
     })
     return { deliveryId, received: false, done }
   }
-  const startTarget = delivery.kind === 'start' ? placeLaunchTarget(delivery.placeId) : null
-  if (delivery.kind === 'start' && !startTarget) {
-    return refuse(deliveryId, { outcome: 'unsupported' })
-  }
   if (delivery.kind === 'send') {
     const heldByMute = seam.receipts.heldByMute(delivery.conversation, deliveryId, [delivery.text])
     if (heldByMute) {
@@ -180,9 +168,6 @@ export function dispatchDelivery(
       return { deliveryId, received: false, done }
     }
   }
-  const knownRequest =
-    (delivery.kind === 'start' || delivery.kind === 'send') &&
-    seam.receipts.known(delivery.conversation, deliveryId)
   if ((delivery.kind === 'start' || delivery.kind === 'send') && !knownRequest) {
     const record = (handled: () => Promise<Delivery>) =>
       delivery.kind === 'start'
@@ -214,7 +199,17 @@ export function dispatchDelivery(
           if (result !== 'send') {
             return result
           }
-          const sent = dispatchDelivery(seam, host, alone, delivery, msLeft, later, outboxAccount)
+          const sent = dispatchDelivery(
+            seam,
+            host,
+            alone,
+            delivery,
+            msLeft,
+            later,
+            outboxAccount,
+            undefined,
+            true
+          )
           carried(sent?.received === true)
           return sent ? await sent.done : { outcome: 'unsupported' }
         } finally {
@@ -224,6 +219,9 @@ export function dispatchDelivery(
       return { deliveryId, received: false, done, carriedLater }
     }
   }
+  // Only now, with the mute decided and the receipt known, can a followed thread skip triage. A
+  // delivery carrying later sends keeps triage: the worker is handed only the head.
+  const direct = planDirectDelivery(machine, delivery, !knownRequest && later.length === 0)
   const key = delivery.conversation
   const prepareAutomations = (request: RequestDelivery) =>
     request.automations?.length || laterAutomations.length
@@ -246,10 +244,18 @@ export function dispatchDelivery(
         ...together,
         ...reply
       }
+      const run = () => settle(async () => (await seam.start(host, key, deliveryId, input)).initial)
+      const handled = directOrTriage(
+        seam,
+        direct,
+        machine.deliverThreadDirect,
+        [agent, target, prompt],
+        run
+      )
       done = recordedInTurn(
         seam,
         key,
-        settle(async () => (await seam.start(host, key, deliveryId, input)).initial),
+        settle(handled),
         // An admitted receipt may have committed before the automation history was recorded.
         () => (knownRequest ? prepareAutomations(delivery) : inTurn)
       )
@@ -267,11 +273,10 @@ export function dispatchDelivery(
         ...together,
         ...reply
       }
-      done = recordedInTurn(
-        seam,
-        key,
-        settle(() => seam.send(host, key, deliveryId, message)),
-        () => (knownRequest ? prepareAutomations(delivery) : inTurn)
+      const run = () => settle(() => seam.send(host, key, deliveryId, message))
+      const handled = directOrTriage(seam, direct, machine.deliverThreadDirect, [text], run)
+      done = recordedInTurn(seam, key, settle(handled), () =>
+        knownRequest ? prepareAutomations(delivery) : inTurn
       )
       break
     }

@@ -34,7 +34,7 @@ import {
   type BotItemWriteView
 } from './bot-items-format'
 import { resolveCallerFilePath } from '../arguments/caller-file-path'
-import { parseThreadKey } from '../../main/bots/bot-items-thread-key'
+import { parseThreadKey, threadKeyOf } from '../../main/bots/bot-items-thread-key'
 
 type Flags = HandlerContext['flags']
 const ItemVersionHostStatus = z.object({ capabilities: z.array(z.string()).optional() })
@@ -190,7 +190,8 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
         'Pass --thread <source:externalId> or --clear.'
       )
     }
-    if (thread && !parseThreadKey(thread)) {
+    const parsed = thread ? parseThreadKey(thread) : null
+    if (thread && !parsed) {
       throw new RuntimeClientError(
         'invalid_argument',
         '--thread takes source:externalId, where source is slack, discord, linear or github.'
@@ -198,7 +199,9 @@ export const BOT_ITEM_HANDLERS: Record<string, CommandHandler> = {
     }
     await write(ctx, 'bots.items.thread-key', {
       item: itemId(flags),
-      threadKey: clear ? null : thread!
+      // Send the parsed spelling, never the raw value: a trailing space or GitHub's casing would
+      // store a key the direct pass can never match.
+      threadKey: parsed ? threadKeyOf(parsed.source, parsed.externalId) : null
     })
   },
   'bot item list': async ({ flags, client, json }) => {

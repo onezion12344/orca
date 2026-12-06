@@ -49,7 +49,15 @@ export function fakeSeam() {
         recorded: seam.recorded,
         carried: seam.carried,
         known: (_key: unknown, id: string) => recorded.has(id),
-        heldByMute: () => null
+        heldByMute: () => null,
+        // No ledger here: run the delivery, as an unsettled receipt would.
+        run: async (
+          _key: unknown,
+          _id: string,
+          _method: string,
+          _payload: unknown,
+          execute: () => Promise<Delivery>
+        ) => execute()
       }
     } as unknown as ExternalConversationSeam,
     calls: seam,

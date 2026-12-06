@@ -105,9 +105,23 @@ describe('items write floor', () => {
     }
     const newer = memoryFileOf(BOT_ITEMS_MIGRATIONS)
     migrateSqliteSchema(newer, [...BOT_ITEMS_MIGRATIONS, NO_OP_STEP])
-    expect(newer.pragma('user_version', { simple: true })).toBe(BOT_ITEMS_MIGRATIONS.length + 1)
-    expect(floorOf(newer)).toBe(BOT_ITEMS_MIGRATIONS.length)
+    expect(newer.pragma('user_version', { simple: true })).toBe(6)
+    // Step 5 (thread_key) is a nullable column older builds ignore, so the floor stays at step 4.
+    expect(floorOf(newer)).toBe(4)
     newer.close()
+  })
+
+  it('leaves a file the previous release can still write after this one adds thread_key', () => {
+    const { path, uid } = itemsFile()
+    const db = new SyncDatabase(path)
+    // The official 1.4.285 build knows the four steps before thread_key.
+    expect(migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS.slice(0, 4))).toBe('newer')
+    expect(db.pragma('user_version', { simple: true })).toBe(5)
+    db.prepare('UPDATE items SET title = ? WHERE uid = ?').run('by 1.4.285', uid)
+    db.close()
+    const store = BotItemsStore.open(path)
+    expect(store.get(uid)?.title).toBe('by 1.4.285')
+    store.dispose()
   })
 
   it('keeps writing a file one additive step ahead, leaves its schema alone, and its rows round-trip', () => {
@@ -136,7 +150,7 @@ describe('items write floor', () => {
         { uid: kept, acts: null },
         { uid, acts: '[]' }
       ],
-      version: BOT_ITEMS_MIGRATIONS.length + 1
+      version: 6
     })
     const reopened = BotItemsStore.open(path)
     expect(reopened.get(uid)).toMatchObject({ title: 'Written by the older build' })
@@ -149,7 +163,7 @@ describe('items write floor', () => {
   it('stays read-only on a file one floor-raising step ahead, and says why in words', () => {
     const { path, uid } = itemsFile()
     migrateAs(path, [...BOT_ITEMS_MIGRATIONS, ADDITIVE, RAISING])
-    expect(readFile(path, floorOf)).toBe(BOT_ITEMS_MIGRATIONS.length + 2)
+    expect(readFile(path, floorOf)).toBe(7)
 
     const store = BotItemsStore.open(path)
     expect(store.readOnly).toBe(true)
@@ -189,8 +203,8 @@ describe('items write floor', () => {
         .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'half_done'")
         .get()
     }).toEqual({
-      version: BOT_ITEMS_MIGRATIONS.length + 1,
-      floor: BOT_ITEMS_MIGRATIONS.length,
+      version: 6,
+      floor: 4,
       halfDone: undefined
     })
     db.close()

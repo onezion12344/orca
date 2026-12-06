@@ -135,7 +135,7 @@ export const BOT_ITEM_COMMAND_SPECS: CommandSpec[] = [
     positionalArgs: ['id'],
     notes: [
       ...ITEM_NOTES,
-      'The key names the external thread: github:owner/repo#12, slack:C0123:1.2, linear:ENG-42. One open item owns a thread; a closed item frees it.',
+      'The key names the external thread exactly as the connector addresses it: github:owner/repo#12, slack:T0123:C0123:1700000000.000000:U0BOT, linear:ENG-42. GitHub names match case-insensitively. One open item owns a thread; a closed item frees it.',
       'With the thread-key direct-pass on, a follow-up the connector delivers on that thread goes to the item’s worker instead of re-entering triage. Set it when the item’s worker has an external thread (a PR or issue).'
     ]
   },

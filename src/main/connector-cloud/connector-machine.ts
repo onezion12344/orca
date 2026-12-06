@@ -32,9 +32,10 @@ export type ConnectorMachine = {
   beforeFirstHello?: () => Promise<void>
   /** A matched event for one of this machine's bot automations; its conversation is the event's own. */
   triggers: () => ConnectorTrigger[]
-  /** The inbound gate's decision for a person's message: logged always, refused only in enforce mode. */
+  /** The inbound gate's decision for a person's message or a PR event: logged always, refused only
+   *  in enforce mode and only for a person's message. */
   inboundGate?: (
-    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' }>
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' | 'pr_event' }>
   ) => ConnectorInboundGateRecord | null
   /** A follow-up whose thread an open item follows; null sends it through triage as usual. */
   threadDirectPass?: (

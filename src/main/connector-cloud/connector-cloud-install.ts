@@ -2,6 +2,7 @@ import {
   CONNECTOR_CLOUD_MENTIONED_FEATURE,
   CONNECTOR_REPLIES_STOP_COVERED_FEATURE
 } from '../../shared/connector-cloud-features'
+import type { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
 import { installConnectorStopCoverage } from '../native-chat/agent-session-journal/connector-replies/journal-connector-stop-coverage'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
@@ -12,7 +13,7 @@ import { ConnectorCloud } from './connector-cloud'
 import { resolveConnectorOrigin } from './connector-origin'
 import type { ConnectorGitHubInstallations } from './connector-github-installations'
 import type { ConnectorRuntimeKind } from './connector-machine'
-import { connectorBots, type ConnectorPlacesStore } from './connector-places'
+import { connectorBots, placeLaunchTarget, type ConnectorPlacesStore } from './connector-places'
 import { connectorAccount, desktopConnectorTokenMint } from './connector-token-mint'
 import { connectorTriggers, runTriggerDelivery } from './connector-triggers'
 import { hostNeedsConnector } from './connector-connection-need'
@@ -129,6 +130,19 @@ export function createConnectorCloud({
   const gateLog = createConnectorInboundGateLog(
     path.join(userDataPath, 'connector-inbound-gate.ndjson')
   )
+  /** The bot a delivery is for: a start's place, or the send's linked chat; null when unknown. */
+  const gateBotId = (
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' | 'pr_event' }>
+  ): string | null => {
+    if (delivery.kind === 'start') {
+      return placeLaunchTarget(delivery.placeId)?.botId ?? null
+    }
+    if (delivery.kind === 'pr_event') {
+      return null
+    }
+    const thread = readThreadMute(store, delivery.conversation)
+    return thread && thread !== 'not_bot' ? thread.botId : null
+  }
   return new ConnectorCloud({
     userDataPath,
     origin: resolveConnectorOrigin(process.env, environment.isPackaged()),
@@ -158,11 +172,25 @@ export function createConnectorCloud({
       triggers: () =>
         connectorTriggers(store.listAutomations(), (hookId) => webhooks.pausing(hookId)),
       inboundGate: (delivery) => {
-        const record = evaluateConnectorInboundGate(delivery, bots(), gateMode)
-        if (record) {
-          gateLog.record(record)
+        if (gateMode === 'off') {
+          return null
         }
-        return record
+        // Shadow evaluation only observes; it must never fail the delivery it is watching.
+        try {
+          const record = evaluateConnectorInboundGate(
+            delivery,
+            bots(),
+            gateMode,
+            gateBotId(delivery)
+          )
+          if (record) {
+            gateLog.record(record)
+          }
+          return record
+        } catch (error) {
+          console.warn('[connectors] inbound gate could not decide a delivery', error)
+          return null
+        }
       },
       runTrigger: (delivery) =>
         runTriggerDelivery(

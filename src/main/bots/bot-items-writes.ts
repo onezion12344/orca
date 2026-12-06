@@ -9,8 +9,8 @@ import {
 import type { BotRequestAsker } from '../../shared/bots/bot-acts-for'
 import { BotItemError } from './bot-item-error'
 import { BotItemsEdits } from './bot-items-edits'
-import { assertBotItemAttach } from './bot-items-tables'
 import {
+  assertBotItemAttach,
   assertBotItemText,
   linkWords,
   mailsItemChat,

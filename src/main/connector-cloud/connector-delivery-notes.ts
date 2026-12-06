@@ -1,5 +1,6 @@
 // The note a connector delivery carries into its bot's turn: a bare mention's request, the thread's
 // place, and the automations that run in that turn.
+import type { ConnectorMessageTiming } from '../../shared/connector-asker-prompt'
 import type { TurnAutomations } from './connector-turn-automations'
 
 export const BARE_MENTION_NOTE =
@@ -27,4 +28,18 @@ export function deliveryNote(
     (note): note is string => note !== null
   )
   return notes.length === 0 ? {} : { note: notes.join('\n\n') }
+}
+
+/** How long the person waited, when the cloud said when they sent it. */
+export function sentTiming(
+  delivery: { askedAt?: number; expiresAt: number },
+  msLeft: (expiresAt: number) => number
+): { sent?: ConnectorMessageTiming } {
+  if (delivery.askedAt === undefined) {
+    return {}
+  }
+  const cloudNow = delivery.expiresAt - msLeft(delivery.expiresAt)
+  return {
+    sent: { askedAt: delivery.askedAt, waitedMs: Math.max(0, cloudNow - delivery.askedAt) }
+  }
 }

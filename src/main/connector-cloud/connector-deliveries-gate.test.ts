@@ -98,4 +98,29 @@ describe('dispatchDelivery with the inbound gate and thread direct-pass', () => 
     expect(await dispatched?.done).toEqual({ outcome: 'accepted' })
     expect(seam.calls.send).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps triage when the direct delivery half is not wired', async () => {
+    const seam = fakeSeam()
+    const machine = { runTrigger: async () => false, threadDirectPass: () => direct }
+    const dispatched = dispatchDelivery(seam.seam, host, machine, send(), () => 60_000)
+    expect(await dispatched?.done).toEqual({ outcome: 'accepted' })
+    expect(seam.calls.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to the bot chat when the worker refuses the follow-up', async () => {
+    const seam = fakeSeam()
+    const delivered = vi.fn(async () => ({
+      outcome: 'refused' as const,
+      reason: 'worker_gone'
+    }))
+    const machine = {
+      runTrigger: async () => false,
+      threadDirectPass: () => direct,
+      deliverThreadDirect: delivered
+    }
+    const dispatched = dispatchDelivery(seam.seam, host, machine, send(), () => 60_000)
+    expect(await dispatched?.done).toEqual({ outcome: 'accepted' })
+    expect(delivered).toHaveBeenCalledTimes(1)
+    expect(seam.calls.send).toHaveBeenCalledTimes(1)
+  })
 })

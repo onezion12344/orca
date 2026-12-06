@@ -1,14 +1,20 @@
-// Deterministic replay of recorded follow-ups: each one is routed once with a thread key (direct) and
-// once without (triage), and the recorded turn measurements of each path are aggregated. No live bot
-// takes part, so the comparison can run before the fork is deployed.
+// A cost model over recorded follow-ups, not a re-run of routing: each sample's routing is checked
+// once (its thread key must reach its item), then the recorded turn measurements are aggregated for
+// the baseline (bot triage turn + worker turn) and the direct path (worker turn alone). The turns are
+// matched recorded samples from different messages, measured by connector-transcript-turn-usage.ts.
 import type { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
 import type { ThreadKeySource } from '../bots/bot-items-thread-key'
 import { planThreadDirectPass, type ThreadDirectPassItem } from './connector-thread-direct-pass'
 
-/** One recorded turn: billed input (cache included), output, and wall-clock from prompt to last token. */
+/** One recorded turn: billed input (cache included) and output deduplicated by message id, the gross
+ *  per-line sum the transcript writes, and wall-clock from prompt to last token. */
 export type RecordedTurnMeasurement = {
   inputTokens: number
   outputTokens: number
+  /** The part of `inputTokens` served from the prompt cache. */
+  cacheReadTokens: number
+  /** The transcript's per-line sum, which repeats each message's usage once per content block. */
+  grossTokens: number
   latencyMs: number
 }
 
@@ -30,6 +36,10 @@ export type ThreadPathAggregate = {
   inputTokens: number
   outputTokens: number
   tokens: number
+  cacheReadTokens: number
+  /** Cache reads as a share of `tokens`; how much of the total is cheap cached input. */
+  cacheReadShare: number
+  grossTokens: number
   totalLatencyMs: number
   medianLatencyMs: number
 }
@@ -59,11 +69,17 @@ function aggregate(measurements: readonly RecordedTurnMeasurement[]): ThreadPath
         : Math.round((latencies[middle - 1]! + latencies[middle]!) / 2)
   const inputTokens = measurements.reduce((sum, turn) => sum + turn.inputTokens, 0)
   const outputTokens = measurements.reduce((sum, turn) => sum + turn.outputTokens, 0)
+  const cacheReadTokens = measurements.reduce((sum, turn) => sum + turn.cacheReadTokens, 0)
+  const grossTokens = measurements.reduce((sum, turn) => sum + turn.grossTokens, 0)
+  const tokens = inputTokens + outputTokens
   return {
     samples: measurements.length,
     inputTokens,
     outputTokens,
-    tokens: inputTokens + outputTokens,
+    tokens,
+    cacheReadTokens,
+    cacheReadShare: tokens === 0 ? 0 : Number((cacheReadTokens / tokens).toFixed(4)),
+    grossTokens,
     totalLatencyMs: latencies.reduce((sum, latency) => sum + latency, 0),
     medianLatencyMs: median
   }
@@ -101,6 +117,8 @@ export function replayThreadDirectPass(
     const baselineCost = {
       inputTokens: sample.baseline.inputTokens + sample.direct.inputTokens,
       outputTokens: sample.baseline.outputTokens + sample.direct.outputTokens,
+      cacheReadTokens: sample.baseline.cacheReadTokens + sample.direct.cacheReadTokens,
+      grossTokens: sample.baseline.grossTokens + sample.direct.grossTokens,
       latencyMs: sample.baseline.latencyMs + sample.direct.latencyMs
     }
     baselineTurns.push(baselineCost)

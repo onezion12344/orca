@@ -148,13 +148,12 @@ export const BOT_ITEMS_MIGRATIONS: readonly SqliteMigration[] = [
   `
   },
   // The external thread an item follows (`source:externalId`), so a follow-up there reaches its
-  // worker directly. One open item owns a thread; a closed one frees it for reuse.
+  // worker directly. A nullable column older builds ignore, so its row writers stay compatible; the
+  // partial unique index is open-time DDL (see below), never a step.
   {
-    raisesWriteFloor: true,
+    raisesWriteFloor: false,
     sql: `
   ALTER TABLE items ADD COLUMN thread_key TEXT;
-  CREATE UNIQUE INDEX idx_items_thread_key ON items(thread_key)
-    WHERE thread_key IS NOT NULL AND status NOT IN ('done', 'canceled');
   `
   }
 ]
@@ -170,6 +169,8 @@ const BOT_ITEMS_INDEX_SQL = `
   CREATE INDEX IF NOT EXISTS idx_items_waiting ON items(wait_event, uid) WHERE status = 'waiting';
   CREATE INDEX IF NOT EXISTS idx_item_events_item_mail_owed
     ON item_events(item_uid) WHERE mail = 'owed';
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_items_thread_key ON items(thread_key)
+    WHERE thread_key IS NOT NULL AND status NOT IN ('done', 'canceled');
 `
 
 const ACTIVE_ITEM_LINKS_TRIGGERS_SQL = `

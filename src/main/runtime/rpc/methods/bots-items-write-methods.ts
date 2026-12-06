@@ -19,9 +19,10 @@ import { addItem } from './bots-items-add'
 import { admitBotItemFiles } from './bots-items-bot-files'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { assertBotItemSetInput, assertBotItemVersion } from '../../../bots/bot-items-edits'
-import { assertBotItemAttach, assertBotItemOwnerWrite } from '../../../bots/bot-items-tables'
 import {
+  assertBotItemAttach,
   assertBotItemLinkRoom,
+  assertBotItemOwnerWrite,
   linkWords,
   type BotItemLinkInput
 } from '../../../bots/bot-items-input'
@@ -33,6 +34,7 @@ import { commentAsMaker, requireMakerCommentChat } from './bots-items-maker-comm
 import { runtimeChatHost } from '../../../external-conversations/external-conversation-chat'
 import { closingChatActsFor } from './bots-items-close-acts-for'
 import { parseItemLink, resolveItem, writeResult, writerOf } from './bots-items-write-support'
+import { parseThreadKey, threadKeyOf } from '../../../bots/bot-items-thread-key'
 
 const ADD = defineMethod({
   name: 'bots.items.add',
@@ -240,7 +242,18 @@ const THREAD_KEY = defineMethod({
     const writer = writerOf(params, context)
     const store = context.runtime.botItems.store()
     const item = await resolveItem(store, params.item)
-    const outcome = await store.setThreadKey(item.uid, params.threadKey, writer.actor)
+    const threadKey = params.threadKey === null ? null : parseThreadKey(params.threadKey)
+    if (params.threadKey !== null && !threadKey) {
+      throw new BotItemError(
+        'invalid_argument',
+        'A thread key is source:externalId, where source is slack, discord, linear or github.'
+      )
+    }
+    const outcome = await store.setThreadKey(
+      item.uid,
+      threadKey ? threadKeyOf(threadKey.source, threadKey.externalId) : null,
+      writer.actor
+    )
     return writeResult(context, outcome, writer)
   }
 })

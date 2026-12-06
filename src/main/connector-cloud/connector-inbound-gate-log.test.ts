@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -76,6 +76,8 @@ describe('the inbound gate shadow log', () => {
     const log = createConnectorInboundGateLog(logPath)
     log.record(record())
     log.close()
+    // The writer's dropped-line marker is not a decision, and neither is a partial line.
+    appendFileSync(logPath, `${JSON.stringify({ at: 4_000, dropped: 2 })}\n{"at":5`)
     expect(readConnectorInboundGateRecords(join(dir, 'missing.ndjson'))).toEqual([])
     expect(readConnectorInboundGateRecords(logPath)).toHaveLength(1)
   })

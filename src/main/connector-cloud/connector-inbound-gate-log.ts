@@ -1,16 +1,32 @@
 // The gate's shadow log: one JSON line per decision, bounded by size, and the aggregate a CLI reads
 // for a period. Sender ids and surfaces are kept; message bodies never are.
 import { readFileSync } from 'node:fs'
+import * as z from 'zod'
 import { createBoundedLogFileWriter } from '../observability/bounded-log-file-writer'
-import type {
-  ConnectorInboundGateRecord,
-  ConnectorInboundGateSummary
+import {
+  CONNECTOR_INBOUND_GATE_REASONS,
+  type ConnectorInboundGateRecord,
+  type ConnectorInboundGateSummary
 } from './connector-inbound-gate'
 
 const MAX_BYTES = 16 * 1024 * 1024
 const MAX_FILES = 3
 const BATCH_WINDOW_MS = 250
 const MAX_READ_FILES = MAX_FILES
+
+/** A decision line, not the writer's `{dropped}` marker or a partial write. */
+const GateRecord = z.object({
+  at: z.number(),
+  deliveryId: z.string(),
+  source: z.string(),
+  surface: z.string(),
+  senderId: z.string().nullable(),
+  senderRole: z.enum(['owner', 'member']).nullable(),
+  mentioned: z.boolean(),
+  decision: z.enum(['would-pass', 'would-block']),
+  reason: z.enum(CONNECTOR_INBOUND_GATE_REASONS),
+  enforced: z.boolean()
+}) satisfies z.ZodType<ConnectorInboundGateRecord>
 
 export type ConnectorInboundGateLog = {
   record: (entry: ConnectorInboundGateRecord) => void
@@ -48,8 +64,10 @@ export function readConnectorInboundGateRecords(filePath: string): ConnectorInbo
         continue
       }
       try {
-        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: this file wrote the line in the record's shape.
-        records.push(JSON.parse(line) as ConnectorInboundGateRecord)
+        const parsed = GateRecord.safeParse(JSON.parse(line))
+        if (parsed.success) {
+          records.push(parsed.data)
+        }
       } catch {
         // A partial last line after a crash is not a decision.
       }

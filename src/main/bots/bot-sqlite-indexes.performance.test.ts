@@ -173,7 +173,7 @@ describe('bot SQLite partial/covering index query plans', () => {
       VALUES ('u_wait', 1, 'bot-1', 'home', '{"kind":"home"}', 'Wait', 'waiting', 1, 1, 100, 50, 100, 1)`)
 
     expect(migrateBotItems(db)).toBe('current')
-    expect(Number(db.pragma('user_version', { simple: true }))).toBe(BOT_ITEMS_MIGRATIONS.length)
+    expect(Number(db.pragma('user_version', { simple: true }))).toBe(5)
 
     const store = new BotItemsStore(db, false)
     disposables.push(store)

@@ -8,7 +8,6 @@ import {
   readConnectorInboundGateRecords,
   summarizeConnectorInboundGate
 } from '../../main/connector-cloud/connector-inbound-gate-log'
-import { connectorInboundGateMode } from '../../main/connector-cloud/connector-inbound-gate'
 import type { ConnectorInboundGateSummary } from '../../main/connector-cloud/connector-inbound-gate'
 
 const GATE_LOG_NAME = 'connector-inbound-gate.ndjson'
@@ -24,6 +23,13 @@ function parseBoundary(value: string | undefined, fallback: number, now: number)
     const amount = Number(relative[1])
     const unit = relative[2] === 'm' ? 60_000 : relative[2] === 'h' ? 3_600_000 : DAY_MS
     return now - amount * unit
+  }
+  // `Date.parse('3')` is 2001-03-01, which would silently widen the window.
+  if (/^\d+$/.test(value.trim())) {
+    throw new RuntimeClientError(
+      'invalid_argument',
+      '--since and --until take 3d, 12h, 30m or an ISO timestamp.'
+    )
   }
   const parsed = Date.parse(value)
   if (Number.isFinite(parsed)) {
@@ -74,7 +80,8 @@ export const BOT_GATE_HANDLERS: Record<string, CommandHandler> = {
       {
         id: 'local',
         ok: true,
-        result: { ...result, mode: connectorInboundGateMode(), logPath },
+        // The log is the only truth here: this process's mode is not the runtime's.
+        result: { ...result, logPath },
         _meta: { runtimeId: 'local' }
       },
       json,
