@@ -11,12 +11,12 @@ const send = (
   kind: 'send',
   deliveryId: 'd1',
   expiresAt: Date.now() + 60_000,
-  conversation: { source: 'github', externalId: 'light-sheep/orca#109' },
+  conversation: { source: 'github', externalId: 'light-sheep/orca#10' },
   text: 'follow-up',
   asker: {
     userId: '42',
     role: 'member',
-    place: { kind: 'pull_request', id: 'light-sheep/orca#109' },
+    place: { kind: 'pull_request', id: 'light-sheep/orca#10' },
     text: 'follow-up',
     context: []
   },
@@ -38,7 +38,7 @@ const blocked: ConnectorInboundGateRecord = {
 
 const direct: ThreadDirectPassRoute = {
   kind: 'direct',
-  threadKey: 'github:light-sheep/orca#109',
+  threadKey: 'github:light-sheep/orca#10',
   itemUid: 'e7fc4405-5e48-4042-a266-8eb38bb1ec00',
   itemNumber: 109,
   dispatchId: 'ctx_63ca8e7e90b1'
@@ -90,7 +90,7 @@ describe('dispatchDelivery with the inbound gate and thread direct-pass', () => 
       runTrigger: async () => false,
       threadDirectPass: (): ThreadDirectPassRoute => ({
         kind: 'triage',
-        threadKey: 'github:light-sheep/orca#109',
+        threadKey: 'github:light-sheep/orca#10',
         reason: 'no_item'
       })
     }

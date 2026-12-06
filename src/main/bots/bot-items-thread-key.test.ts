@@ -4,7 +4,7 @@ import { BotItemsStore } from './bot-items-store'
 import { parseThreadKey, threadKeyOfConversation } from './bot-items-thread-key'
 
 const OWNER: BotItemBotActor = { kind: 'bot', botId: 'owner', chatId: 'owner-chat' }
-const THREAD = 'github:light-sheep/orca#109'
+const THREAD = 'github:light-sheep/orca#10'
 
 describe('thread keys', () => {
   const stores: BotItemsStore[] = []
@@ -28,9 +28,9 @@ describe('thread keys', () => {
   }
 
   it('parses source:externalId, keeping colons in the external id', () => {
-    expect(parseThreadKey('github:light-sheep/orca#109')).toEqual({
+    expect(parseThreadKey('github:light-sheep/orca#10')).toEqual({
       source: 'github',
-      externalId: 'light-sheep/orca#109'
+      externalId: 'light-sheep/orca#10'
     })
     expect(parseThreadKey('slack:C1:1.2')).toEqual({ source: 'slack', externalId: 'C1:1.2' })
     expect(parseThreadKey('webhook:x')).toBeNull()
