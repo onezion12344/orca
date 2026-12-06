@@ -5,7 +5,7 @@ import { replayThreadDirectPass } from './connector-thread-direct-pass-replay'
 import { RECORDED_THREAD_FOLLOW_UPS } from './connector-thread-direct-pass-replay.fixture'
 
 const followUp = (
-  source = 'github',
+  source: 'slack' | 'discord' | 'linear' | 'github' = 'github',
   externalId = 'example/orca#10'
 ): Extract<ConnectorDelivery, { kind: 'send' }> => ({
   kind: 'send',
