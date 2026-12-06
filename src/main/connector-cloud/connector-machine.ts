@@ -5,6 +5,8 @@ import type {
   ConnectorTrigger
 } from '../../shared/connectors/connector-cloud-contract'
 import type { ConnectorTurnAutomation } from '../../shared/connector-trigger-event-contract'
+import type { ConnectorInboundGateRecord } from './connector-inbound-gate'
+import type { ThreadDirectPassRoute } from './connector-thread-direct-pass'
 import type { TurnAutomations } from './connector-turn-automations'
 import type { RecordHandled, ThreadMuteOutcome } from './connector-thread-mute'
 import type { ExternalConversationHost } from '../external-conversations/external-conversation-host'
@@ -27,7 +29,21 @@ export type ConnectorMachine = {
   bots: () => ConnectorBot[]
   /** A bounded wait, never rejecting, for what `bots` reads asynchronously: the first hello is whole. */
   beforeFirstHello?: () => Promise<void>
+  /** A matched event for one of this machine's bot automations; its conversation is the event's own. */
   triggers: () => ConnectorTrigger[]
+  /** The inbound gate's decision for a person's message: logged always, refused only in enforce mode. */
+  inboundGate?: (
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' }>
+  ) => ConnectorInboundGateRecord | null
+  /** A follow-up whose thread an open item follows; null sends it through triage as usual. */
+  threadDirectPass?: (
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' }>
+  ) => ThreadDirectPassRoute | null
+  /** Hands a direct-pass follow-up to the item's worker; absent until the live pilot turns it on. */
+  deliverThreadDirect?: (
+    route: Extract<ThreadDirectPassRoute, { kind: 'direct' }>,
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' }>
+  ) => Promise<ConnectorDeliveryResult>
   /** Hands a matched event to its bot automation; false once the automation no longer takes it. */
   runTrigger: (delivery: Extract<ConnectorDelivery, { kind: 'trigger' }>) => Promise<boolean>
   /** The automations a bot's start or send also carries, run in that turn; null for none. */

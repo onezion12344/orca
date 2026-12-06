@@ -5,7 +5,8 @@ import {
   BotItemsComment,
   BotItemsDone,
   BotItemsLink,
-  BotItemsSet
+  BotItemsSet,
+  BotItemsThreadKey
 } from '../../../../shared/rpc-contract/bots-items-params'
 
 import { botItemAskAdvice } from '../../../../shared/bots/bot-item-ask-advice'
@@ -231,4 +232,17 @@ function startersOf(
   )
 }
 
-export const BOT_ITEMS_WRITE_METHODS = [ADD, SET, COMMENT, DONE, CANCEL, LINK]
+const THREAD_KEY = defineMethod({
+  name: 'bots.items.thread-key',
+  permission: 'workspace',
+  params: BotItemsThreadKey,
+  handler: async (params, context) => {
+    const writer = writerOf(params, context)
+    const store = context.runtime.botItems.store()
+    const item = await resolveItem(store, params.item)
+    const outcome = await store.setThreadKey(item.uid, params.threadKey, writer.actor)
+    return writeResult(context, outcome, writer)
+  }
+})
+
+export const BOT_ITEMS_WRITE_METHODS = [ADD, SET, COMMENT, DONE, CANCEL, LINK, THREAD_KEY]

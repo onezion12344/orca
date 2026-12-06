@@ -105,8 +105,8 @@ describe('items write floor', () => {
     }
     const newer = memoryFileOf(BOT_ITEMS_MIGRATIONS)
     migrateSqliteSchema(newer, [...BOT_ITEMS_MIGRATIONS, NO_OP_STEP])
-    expect(newer.pragma('user_version', { simple: true })).toBe(5)
-    expect(floorOf(newer)).toBe(4)
+    expect(newer.pragma('user_version', { simple: true })).toBe(BOT_ITEMS_MIGRATIONS.length + 1)
+    expect(floorOf(newer)).toBe(BOT_ITEMS_MIGRATIONS.length)
     newer.close()
   })
 

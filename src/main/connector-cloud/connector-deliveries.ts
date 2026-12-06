@@ -14,6 +14,11 @@ import type { ExternalConversationSeam } from '../external-conversations/externa
 import { placeLaunchTarget } from './connector-places'
 import type { ConnectorMachine } from './connector-machine'
 import { mutedDeliveryResult } from './connector-thread-mute'
+import {
+  connectorInboundGateBlocks,
+  isGateableDelivery
+} from './connector-inbound-gate'
+import { isFollowUpDelivery } from './connector-thread-direct-pass'
 import type { Delivery } from '../external-conversations/external-conversation-types'
 import type { TurnAutomations } from './connector-turn-automations'
 import { recordedInTurn } from './connector-delivery-automations'
@@ -84,7 +89,14 @@ export async function recordedDeliveryResult(
 
 export type DispatchMachine = Pick<
   ConnectorMachine,
-  'runTrigger' | 'webhookNotice' | 'turnAutomations' | 'prEvent' | 'threadMute'
+  | 'runTrigger'
+  | 'webhookNotice'
+  | 'turnAutomations'
+  | 'prEvent'
+  | 'threadMute'
+  | 'inboundGate'
+  | 'threadDirectPass'
+  | 'deliverThreadDirect'
 >
 export type RequestDelivery = Extract<ConnectorDelivery, { kind: 'start' | 'send' }>
 export type SendDelivery = Extract<ConnectorDelivery, { kind: 'send' }>
@@ -142,6 +154,31 @@ export function dispatchDelivery(
   const { deliveryId } = delivery
   if (msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs) {
     return refuse(deliveryId, { outcome: 'expired' })
+  }
+  // Shadow mode only records; enforce mode refuses a stranger's unmentioned message here, before
+  // any routing, mute or automation reads it.
+  if (isGateableDelivery(delivery)) {
+    const gate = machine.inboundGate?.(delivery) ?? null
+    if (connectorInboundGateBlocks(gate)) {
+      return refuse(deliveryId, {
+        outcome: 'refused',
+        reason: `inbound_gate_blocked:${gate.reason}`
+      })
+    }
+  }
+  // A follow-up whose thread an open item follows skips triage and goes to that item's worker.
+  if (machine.threadDirectPass && isFollowUpDelivery(delivery)) {
+    const route = machine.threadDirectPass(delivery)
+    if (route?.kind === 'direct') {
+      const deliver = machine.deliverThreadDirect
+      const done = deliver
+        ? settle(() => deliver(route, delivery))
+        : Promise.resolve({
+            outcome: 'refused' as const,
+            reason: 'thread_direct_pass_unwired'
+          })
+      return { deliveryId, received: true, done, waitForAdmission: true }
+    }
   }
   if (delivery.kind === 'trigger') {
     const done = settle(async () =>

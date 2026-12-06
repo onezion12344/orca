@@ -27,6 +27,12 @@ import { handleThreadMute, type ThreadMuteDeps } from './connector-thread-mute'
 import { threadMuteSaves, threadMuteSaving } from './connector-thread-mute-saves'
 import { readThreadMute } from '../external-conversations/external-conversation-link-writes'
 import type { ExternalConversationLinkStore } from '../external-conversations/external-conversation-links'
+import path from 'node:path'
+import {
+  connectorInboundGateMode,
+  evaluateConnectorInboundGate
+} from './connector-inbound-gate'
+import { createConnectorInboundGateLog } from './connector-inbound-gate-log'
 
 // A slow GitHub read holds the first hello only this long; a later answer still says a new one.
 const FIRST_GITHUB_ANSWER_WAIT_MS = 3_000
@@ -114,6 +120,18 @@ export function createConnectorCloud({
   // Batches held when Orca last quit go out when due.
   prWaker.resume()
   const muteDeps = threadMuteDeps(runtime, store)
+  const bots = () =>
+    connectorBots(
+      store,
+      runtime.bots.enabled(),
+      // Asks the cloud only for an account with a bot on GitHub.
+      (store.getBots?.() ?? []).some((bot) => bot.github) ? gitHubInstallations.ids() : [],
+      runtime.getConnectorCloud()?.cloudFeatures() ?? null
+    )
+  const gateMode = connectorInboundGateMode()
+  const gateLog = createConnectorInboundGateLog(
+    path.join(userDataPath, 'connector-inbound-gate.ndjson')
+  )
   return new ConnectorCloud({
     userDataPath,
     origin: resolveConnectorOrigin(process.env, environment.isPackaged()),
@@ -131,14 +149,7 @@ export function createConnectorCloud({
       seam: () => runtime.getExternalConversationSeam(),
       resetConversations: () => runtime.getExternalConversationSeam()?.resetAccount(),
       conversationHost: () => runtimeConversationHost(runtime),
-      bots: () =>
-        connectorBots(
-          store,
-          runtime.bots.enabled(),
-          // Asks the cloud only for an account with a bot on GitHub.
-          (store.getBots?.() ?? []).some((bot) => bot.github) ? gitHubInstallations.ids() : [],
-          runtime.getConnectorCloud()?.cloudFeatures() ?? null
-        ),
+      bots,
       beforeFirstHello: async () => {
         await Promise.all([
           runtime.machineNameReady(),
@@ -149,6 +160,13 @@ export function createConnectorCloud({
       },
       triggers: () =>
         connectorTriggers(store.listAutomations(), (hookId) => webhooks.pausing(hookId)),
+      inboundGate: (delivery) => {
+        const record = evaluateConnectorInboundGate(delivery, bots(), gateMode)
+        if (record) {
+          gateLog.record(record)
+        }
+        return record
+      },
       runTrigger: (delivery) =>
         runTriggerDelivery(
           {

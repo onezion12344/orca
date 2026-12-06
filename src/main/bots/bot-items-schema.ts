@@ -146,6 +146,16 @@ export const BOT_ITEMS_MIGRATIONS: readonly SqliteMigration[] = [
   ALTER TABLE item_links_next RENAME TO item_links;
   CREATE INDEX idx_item_links_ref ON item_links(kind, ref);
   `
+  },
+  // The external thread an item follows (`source:externalId`), so a follow-up there reaches its
+  // worker directly. One open item owns a thread; a closed one frees it for reuse.
+  {
+    raisesWriteFloor: true,
+    sql: `
+  ALTER TABLE items ADD COLUMN thread_key TEXT;
+  CREATE UNIQUE INDEX idx_items_thread_key ON items(thread_key)
+    WHERE thread_key IS NOT NULL AND status NOT IN ('done', 'canceled');
+  `
   }
 ]
 
@@ -273,6 +283,8 @@ export type BotItemRecord = {
   questionEvent: number | null
   /** Waiting: the status event that set it, whose note is what it waits on. */
   waitEvent: number | null
+  /** `source:externalId` of the external thread a follow-up routes back to this item through. */
+  threadKey: string | null
   closeNote: string | null
   /** The owner snoozed it until then; a new question, a close or the owner's own move clears it. */
   snoozedUntil: number | null

@@ -104,6 +104,7 @@ export function itemRecordOf(row: SqliteRow): BotItemRecord {
     status: statusOf(row.status),
     questionEvent: optionalInteger(row, 'question_event'),
     waitEvent: optionalInteger(row, 'wait_event'),
+    threadKey: optionalText(row, 'thread_key'),
     closeNote: optionalText(row, 'close_note'),
     snoozedUntil: optionalInteger(row, 'snoozed_until'),
     version: integer(row, 'version'),

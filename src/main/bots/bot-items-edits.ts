@@ -33,6 +33,41 @@ export class BotItemsEdits extends BotItemsReads {
     return this.transaction(() => this.insertItem({ ...input, links }, actor, now))
   }
 
+  /** Points the item at an external thread, or clears it. One open item owns a thread. */
+  setThreadKey(
+    uid: string,
+    threadKey: string | null,
+    actor: BotItemBotActor,
+    now = Date.now()
+  ): BotItemWriteOutcome {
+    return this.transaction(() => {
+      const item = this.requireItem(uid)
+      this.requireOwnerWrite(item, actor)
+      if (item.threadKey === threadKey) {
+        return { uid, eventId: null, unchanged: true }
+      }
+      if (threadKey !== null) {
+        const held = this.byThreadKey(threadKey)
+        if (held && held.uid !== uid) {
+          throw new BotItemError(
+            'invalid_argument',
+            `Thread ${threadKey} already routes to item ${held.number}. Clear it there first.`
+          )
+        }
+      }
+      const eventId = this.appendEvent(
+        uid,
+        'edited',
+        actor,
+        { threadKey: { from: item.threadKey, to: threadKey } },
+        false,
+        now
+      )
+      this.db.prepare('UPDATE items SET thread_key = ? WHERE uid = ?').run(threadKey, uid)
+      return { uid, eventId }
+    })
+  }
+
   private insertItem(
     input: BotItemAddInput,
     actor: BotItemBotActor,

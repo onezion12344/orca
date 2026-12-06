@@ -68,6 +68,16 @@ export class BotItemsTables {
     return row ? itemRecordOf(row) : null
   }
 
+  /** The open item following an external thread, if one does. */
+  byThreadKey(threadKey: string): BotItemRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM items WHERE thread_key = ? AND status NOT IN ('done', 'canceled') LIMIT 1`
+      )
+      .get(threadKey)
+    return row ? itemRecordOf(row) : null
+  }
+
   /** The newest item's number, 0 with none. Items are never deleted, so every number up to it is one. */
   newestNumber(): number {
     return Number(this.db.prepare('SELECT MAX(number) AS newest FROM items').get()?.newest ?? 0)
