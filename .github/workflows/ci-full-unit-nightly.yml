@@ -1,0 +1,33 @@
+name: Full unit inventory
+
+# The PR gate runs the selection plan; the whole inventory runs here so a
+# selection miss cannot hide a regression past one day.
+
+on:
+  schedule:
+    - cron: '30 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-unit-inventory
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    uses: ./.github/workflows/unit-plan.yml
+    with:
+      selection_mode: shadow
+      defer_shadow: false
+
+  test:
+    needs: [plan]
+    uses: ./.github/workflows/unit-tests.yml
+    with:
+      node_versions: '["24"]'
+      runner: ubuntu-24.04-arm
+      phase_diagnostics: true
+      shards: ${{ needs.plan.outputs.shards }}
+      download_selection_plan: true
