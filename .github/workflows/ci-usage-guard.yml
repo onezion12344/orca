@@ -1,0 +1,64 @@
+name: CI usage guard
+
+# Fork-scale guard: GitHub disables every workflow on a fork when Actions usage
+# spikes, and the banner is the only warning. This fails main red on the same
+# number first, so a silent disable cannot recur unnoticed.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ci-usage-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  budget:
+    name: Actions usage budget
+    runs-on: ubuntu-slim
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BUDGET: ${{ vars.ORCA_CI_DAILY_JOB_MINUTE_BUDGET || '600' }}
+      RUN_CAP: ${{ vars.ORCA_CI_DAILY_RUN_CAP || '120' }}
+    steps:
+      - name: Sum job minutes for the last 24 hours
+        run: |
+          set -euo pipefail
+          since="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+          gh api --paginate --method GET "repos/$REPO/actions/runs" \
+            -f per_page=100 -f created=">=$since" \
+            --jq '.workflow_runs[].id' > "$RUNNER_TEMP/runs.txt"
+          runs="$(grep -c . "$RUNNER_TEMP/runs.txt" || true)"
+          if [ "$runs" -gt "$RUN_CAP" ]; then
+            echo "::error::$runs workflow runs in the last 24h exceed the $RUN_CAP run cap."
+            exit 1
+          fi
+          minutes=0
+          while read -r id; do
+            [ -n "$id" ] || continue
+            m="$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.started_at != null and .completed_at != null and .conclusion != "skipped") | ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)) / 60] | add // 0')"
+            minutes="$(awk -v a="$minutes" -v b="$m" 'BEGIN { printf "%.2f", a + b }')"
+          done < "$RUNNER_TEMP/runs.txt"
+          {
+            echo "### Actions usage, last 24h"
+            echo ""
+            echo "| metric | value | budget |"
+            echo "| --- | --- | --- |"
+            echo "| runs | $runs | $RUN_CAP |"
+            echo "| job-minutes | $minutes | $BUDGET |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if awk -v m="$minutes" -v b="$BUDGET" 'BEGIN { exit !(m > b) }'; then
+            echo "::error::Last 24h used $minutes job-minutes, over the $BUDGET budget."
+            exit 1
+          fi
+          echo "Within budget: $minutes of $BUDGET job-minutes."
