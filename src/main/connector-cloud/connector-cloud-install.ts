@@ -15,6 +15,7 @@ import type { ConnectorRuntimeKind } from './connector-machine'
 import { connectorBots, type ConnectorPlacesStore } from './connector-places'
 import { connectorAccount, desktopConnectorTokenMint } from './connector-token-mint'
 import { connectorTriggers, runTriggerDelivery } from './connector-triggers'
+import { openConnectorTriggerPipeline } from '../triggers/connector-trigger-pipeline'
 import { hostNeedsConnector } from './connector-connection-need'
 import type { WebhookHostService } from '../webhooks/webhook-host-service'
 import { botPlaceMigrationOnHello } from '../automations/bot-automation-ref-migration'
@@ -65,6 +66,7 @@ export function createConnectorCloud({
     return null
   }
   const environment = getAppEnvironment()
+  const triggerPipeline = openConnectorTriggerPipeline(userDataPath) ?? undefined
   installConnectorStopCoverage(
     () =>
       runtime.getConnectorCloud()?.cloudFeatures()?.has(CONNECTOR_REPLIES_STOP_COVERED_FEATURE) ===
@@ -155,7 +157,8 @@ export function createConnectorCloud({
             automations: store.listAutomations(),
             bots: store.getBots?.() ?? [],
             webhook: (call, event) => webhooks.receive(call, event),
-            run: (id, event) => runtime.runAutomationForEvent(id, event)
+            run: (id, event) => runtime.runAutomationForEvent(id, event),
+            triggers: triggerPipeline
           },
           delivery
         ),
