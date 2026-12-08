@@ -431,7 +431,8 @@ module.exports = {
     'out/main/plugins/catalog/plugin-catalog-release-entry.js',
     'out/main/environment-doctor/environment-doctor.js',
     'out/main/environment-doctor/environment-doctor-host.js',
-    // `orca bot gate report` reads the gate's shadow log from the CLI process.
+    // `orca bot item` and `orca bot gate report` load these in the CLI process.
+    'out/main/bots/bot-items-thread-key.js',
     'out/main/connector-cloud/connector-inbound-gate-log.js',
     // `orca plugin test` and `orca plugin check` load the runtime, kit and hooks in Node.
     'resources/plugins/declarative/*.mjs',
