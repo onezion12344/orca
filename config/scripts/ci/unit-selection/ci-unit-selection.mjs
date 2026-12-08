@@ -61,12 +61,11 @@ export function planUnitSelection({
   changed,
   graph,
   timings,
-  event,
   mode = 'shadow',
   fullShardCount = FULL_SHARD_COUNT
 }) {
   const candidate = selectUnitFiles(files, changed, graph)
-  const selected = mode === 'selected' && event?.pull_request?.draft === true && !candidate.full
+  const selected = mode === 'selected' && !candidate.full
   const executionFiles = selected ? candidate.files : files
   const totalMs = balanceFiles(executionFiles, 1, timings).shards[0].durationMs
   const count = selected
