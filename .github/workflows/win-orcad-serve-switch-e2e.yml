@@ -20,6 +20,8 @@ on:
       - 'src/shared/remote-runtime/serve-supervisor/orcad-local-serve-selection.ts'
       - 'tests/tools/win-update-e2e/**'
       - '.github/workflows/win-orcad-serve-switch-e2e.yml'
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -32,7 +34,7 @@ concurrency:
 jobs:
   serve-switch:
     name: packaged Windows Electron/orcad serve switch (D7)
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    if: github.event_name != 'pull_request' || (github.event.pull_request.draft != true && contains(github.event.pull_request.labels.*.name, 'ci:platform'))
     runs-on: windows-2022
     timeout-minutes: 75
     env:
