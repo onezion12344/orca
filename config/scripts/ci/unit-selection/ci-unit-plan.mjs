@@ -13,8 +13,6 @@ export function prepareUnitPlan(env = process.env) {
   const files = discoverUnitFiles()
   let plan
   try {
-    // From the workflow, not the payload file: background steps can read it mid-rewrite.
-    const event = { pull_request: { draft: env.ORCA_PULL_REQUEST_DRAFT === 'true' } }
     if (env.GITHUB_EVENT_NAME !== 'pull_request') {
       throw new Error('Full reference run')
     }
@@ -31,7 +29,6 @@ export function prepareUnitPlan(env = process.env) {
       changed: diff.stdout.split('\0').filter(Boolean),
       graph: collectUnitDependencyGraph,
       timings: readTimingBaseline('unit').timings,
-      event,
       mode: env.ORCA_UNIT_SELECTION_MODE,
       fullShardCount
     })

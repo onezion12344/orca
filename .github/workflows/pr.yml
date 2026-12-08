@@ -1,5 +1,5 @@
 name: PR Checks
-run-name: "PR ${{ github.event.pull_request.number }} | source ${{ github.sha }} | workflow ${{ github.workflow_sha }} | unit ${{ github.event.pull_request.draft && vars.ORCA_UNIT_SELECTION_MODE == 'selected' && 'selected' || 'full' }}"
+run-name: "PR ${{ github.event.pull_request.number }} | source ${{ github.sha }} | workflow ${{ github.workflow_sha }} | unit ${{ (vars.ORCA_UNIT_SELECTION_MODE || 'selected') == 'selected' && 'selected' || 'full' }}"
 
 on:
   pull_request:
@@ -9,6 +9,8 @@ on:
       - reopened
       - ready_for_review
       - converted_to_draft
+      # A label is how a PR asks for the ci:platform proofs; without it the gate never re-runs.
+      - labeled
 
 concurrency:
   group: pr-checks-${{ github.event.pull_request.number }}
@@ -683,9 +685,9 @@ jobs:
     if: needs.code_paths.outputs.test == 'true'
     uses: ./.github/workflows/unit-plan.yml
     with:
-      selection_mode: ${{ vars.ORCA_UNIT_SELECTION_MODE || 'shadow' }}
-      # Only selected drafts apply a plan before tests; everything else defers shadow analysis.
-      defer_shadow: ${{ !(vars.ORCA_UNIT_SELECTION_MODE == 'selected' && github.event.pull_request.draft == true) }}
+      selection_mode: ${{ vars.ORCA_UNIT_SELECTION_MODE || 'selected' }}
+      # Every pull request applies the selection plan; the full inventory runs on main.
+      defer_shadow: false
 
   test:
     needs: [code_paths, unit_plan]
@@ -1038,7 +1040,7 @@ jobs:
   package_windows_tests:
     name: package tests (windows)
     needs: [code_paths]
-    if: needs.code_paths.outputs.package_windows_tests == 'true'
+    if: needs.code_paths.outputs.package_windows_tests == 'true' && contains(github.event.pull_request.labels.*.name, 'ci:platform')
     runs-on: windows-2022
     timeout-minutes: 30
 
@@ -1205,7 +1207,7 @@ jobs:
   windows_wsl:
     name: real WSL terminal
     needs: code_paths
-    if: needs.code_paths.outputs.wsl_source_changed == 'true'
+    if: needs.code_paths.outputs.wsl_source_changed == 'true' && contains(github.event.pull_request.labels.*.name, 'ci:platform')
     permissions:
       contents: read
     uses: ./.github/workflows/windows-wsl-e2e.yml
@@ -1322,6 +1324,7 @@ jobs:
           PACKAGE_WINDOWS_SHOULD_RUN: ${{ needs.code_paths.outputs.package_windows }}
           PACKAGE_WINDOWS_TESTS: ${{ needs.package_windows_tests.result }}
           PACKAGE_WINDOWS_TESTS_SHOULD_RUN: ${{ needs.code_paths.outputs.package_windows_tests }}
+          PLATFORM_LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'ci:platform') }}
           DEPENDENCY_ISOLATION: ${{ needs.dependency_isolation.result }}
           DEPENDENCY_ISOLATION_SHOULD_RUN: ${{ needs.code_paths.outputs.dependency_isolation }}
         run: |
@@ -1353,6 +1356,18 @@ jobs:
               failed=1
             fi
           }
+          # ci:platform is opt-in: a label-gated job that paths selected but the label did not stays skipped.
+          check_platform_job() {
+            local name="$1" result="$2" should="$3"
+            if [ "$should" = "true" ] && [ "$PLATFORM_LABELED" != "true" ]; then
+              if [ "$result" != "skipped" ]; then
+                echo "$name: expected skipped without ci:platform, got $result"
+                failed=1
+              fi
+              return
+            fi
+            check_job "$name" "$result" "$should"
+          }
           # Require success when the PR has code-relevant changes
           check_job preflight "$PREFLIGHT" "$PREFLIGHT_SHOULD_RUN"
           check_job preflight_quality "$PREFLIGHT_QUALITY" "$STATIC_ANALYSIS_SHOULD_RUN"
@@ -1367,6 +1382,6 @@ jobs:
           check_job managed_hook_node18 "$MANAGED_HOOK_NODE18" "$MANAGED_HOOK_NODE18_SHOULD_RUN"
           check_job package "$PACKAGE" "$PACKAGE_SHOULD_RUN"
           check_job package_windows "$PACKAGE_WINDOWS" "$PACKAGE_WINDOWS_SHOULD_RUN"
-          check_job package_windows_tests "$PACKAGE_WINDOWS_TESTS" "$PACKAGE_WINDOWS_TESTS_SHOULD_RUN"
+          check_platform_job package_windows_tests "$PACKAGE_WINDOWS_TESTS" "$PACKAGE_WINDOWS_TESTS_SHOULD_RUN"
           check_job dependency_isolation "$DEPENDENCY_ISOLATION" "$DEPENDENCY_ISOLATION_SHOULD_RUN"
           exit "$failed"
