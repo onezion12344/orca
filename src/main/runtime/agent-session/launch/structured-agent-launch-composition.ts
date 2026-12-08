@@ -13,14 +13,12 @@ import { isNativeLocalLocation } from '../../../../shared/execution-host/executi
 import type { StructuredAgentDefinition } from '../../../native-chat/agent-session-wire/providers/structured-agent-definition'
 import { agentDrivesSession } from '../../../native-chat/agent-session-wire/providers/structured-agent-session-provider-support'
 import type { StructuredAgentCommandSettings } from '../../../native-chat/agent-launch/structured-agent-command-resolution'
-import {
-  createNativeChatVisualsDelivery,
-  type NativeChatVisualsLaunch,
-  type PrepareNativeChatVisuals
+import type {
+  NativeChatVisualsLaunch,
+  PrepareNativeChatVisuals
 } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
 import { resolveAgentSessionLaunchDirectory } from './agent-session-launch-directory'
 import type { AgentSessionRecordStore } from '../records/agent-session-record-store'
-import type { StructuredAgentAdapterContext } from '../installation/structured-agent-runtime-registration-types'
 import {
   sealStructuredSessionChildAsync,
   STRUCTURED_CHILD_ENV_TO_DELETE
@@ -57,6 +55,8 @@ export type StructuredAgentLaunchSources = {
   readOnlySession?: (sessionId: string) => ReadOnlySessionMode | null
   /** Work every launch of this session waits for, read-only ones too; a rejection stops the launch. */
   prepareLaunch?: (record: AgentSessionRecord, launchDirectory: string) => Promise<void>
+  /** Whether this launch may start a child now; a rejection refuses it before any process exists. */
+  admitLaunch?: (sessionId: string) => Promise<void>
   /** The MCP servers Orca adds to the session: a bot's own, and the host's list; absent adds none. */
   resolveToolServers?: (
     record: AgentSessionRecord,
@@ -197,6 +197,10 @@ async function composedPart<L>(
 ): Promise<StructuredAgentLaunchPart<L> & { cwd: string }> {
   const read = spawnToken === undefined
   const record = admittedRecord(definition, sources.store, identity.sessionId)
+  // Refuse before any launch preparation or tool resolution runs; reads never reach this.
+  if (!read) {
+    await sources.admitLaunch?.(identity.sessionId)
+  }
   const launchEnv = once(() => sources.resolveAgentLaunchEnv?.(definition.agent) ?? {})
   const launchDirectory = once(() => resolveAgentSessionLaunchDirectory(sources, record))
   // The launch after one refused its daemon front gets its tools at the app's own address.
@@ -321,47 +325,5 @@ export function composeStructuredLaunchRead<L>(
     )
     admittedRecord(definition, sources.store, identity.sessionId)
     return { ...launch, cwd, env, envToDelete: [...inheritedEnvToDelete] }
-  }
-}
-
-/** The shared launch inputs of the runtime an agent's adapter is built in. */
-export function structuredAgentLaunchSources(
-  context: Pick<StructuredAgentAdapterContext, 'deps' | 'store' | 'environment'>
-): StructuredAgentLaunchSources {
-  const { deps } = context
-  return {
-    store: context.store,
-    resolveWorkspacePath: deps.resolveWorkspacePath,
-    resolveBaseEnvironment: context.environment.resolveBaseEnvironment,
-    resolveAgentEnvironment: context.environment.resolveAgentEnvironment,
-    refreshAfterMissingProgram: context.environment.refreshAfterMissingProgram,
-    ...(deps.resolveAgentLaunchEnv ? { resolveAgentLaunchEnv: deps.resolveAgentLaunchEnv } : {}),
-    ...(deps.resolveAgentCommandSettings
-      ? { resolveCommandSettings: deps.resolveAgentCommandSettings }
-      : {}),
-    ...(deps.resolveSessionInstructions
-      ? { resolveInstructions: deps.resolveSessionInstructions }
-      : {}),
-    ...(deps.readOnlySession ? { readOnlySession: deps.readOnlySession } : {}),
-    ...(deps.resolveSessionToolServers
-      ? { resolveToolServers: deps.resolveSessionToolServers }
-      : {}),
-    ...(deps.prepareSessionLaunch ? { prepareLaunch: deps.prepareSessionLaunch } : {}),
-    ...(deps.resolveSessionLinkedSkills
-      ? { resolveLinkedSkills: deps.resolveSessionLinkedSkills }
-      : {}),
-    ...(deps.reportSessionLinkedSkills
-      ? { reportLinkedSkills: deps.reportSessionLinkedSkills }
-      : {}),
-    // Wired by the real hosts only, so a test runtime never loads the bundled skill.
-    ...(deps.nativeChatVisuals
-      ? {
-          prepareVisuals: createNativeChatVisualsDelivery({
-            stateDirectory: deps.stateDirectory,
-            logger: deps.logger,
-            isEnabled: deps.nativeChatVisuals.isEnabled
-          })
-        }
-      : {})
   }
 }

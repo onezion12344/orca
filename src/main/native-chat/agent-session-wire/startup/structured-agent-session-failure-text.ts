@@ -20,6 +20,7 @@ import {
 import '../providers/structured-agent-session-adapter'
 import {
   AgentSessionAcquisitionRefusal,
+  AgentSessionHostChatLimitError,
   isAgentSessionPreSpawnError
 } from '../providers/structured-agent-session-adapter-errors'
 import {
@@ -84,7 +85,10 @@ export function launchPreparationDiagnosticOf(error: unknown): ProviderDiagnosti
   for (let depth = 0; depth < 6 && root.cause instanceof Error; depth += 1) {
     root = root.cause
   }
-  return providerDiagnostic(root.message, 'log')
+  return providerDiagnostic(
+    root.message,
+    root instanceof AgentSessionHostChatLimitError ? 'person' : 'log'
+  )
 }
 
 /** The words Details shows for a failed start: the provider's, else the host error behind it. */
