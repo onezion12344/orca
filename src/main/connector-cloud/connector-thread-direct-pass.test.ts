@@ -4,13 +4,16 @@ import { planThreadDirectPass } from './connector-thread-direct-pass'
 import { replayThreadDirectPass } from './connector-thread-direct-pass-replay'
 import { RECORDED_THREAD_FOLLOW_UPS } from './connector-thread-direct-pass-replay.fixture'
 
+// Fixed timestamp: this test must not read the wall clock.
+const EXPIRES_AT = 1_700_060_000_000
+
 const followUp = (
   source: 'slack' | 'discord' | 'linear' | 'github' = 'github',
   externalId = 'example/orca#10'
 ): Extract<ConnectorDelivery, { kind: 'send' }> => ({
   kind: 'send',
   deliveryId: 'd1',
-  expiresAt: Date.now() + 60_000,
+  expiresAt: EXPIRES_AT,
   conversation: { source, externalId },
   text: 'follow-up'
 })

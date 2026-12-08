@@ -10,6 +10,10 @@ import {
 } from './connector-inbound-gate'
 import { withDiscordWhitelists } from './connector-places'
 
+// Fixed timestamps: these tests must not read the wall clock.
+const EXPIRES_AT = 1_700_060_000_000
+const OCCURRED_AT = 1_700_000_000_000
+
 const bot = (over: Partial<ConnectorBot> = {}): ConnectorBot => ({
   id: 'bot',
   name: 'COO',
@@ -24,7 +28,7 @@ const start = (
 ): Extract<ConnectorDelivery, { kind: 'start' }> => ({
   kind: 'start',
   deliveryId: 'd1',
-  expiresAt: Date.now() + 60_000,
+  expiresAt: EXPIRES_AT,
   conversation: { source: 'slack', externalId: 'T1:C1:1.2:UBOT' },
   agent: 'claude',
   placeId: 'bot',
@@ -46,7 +50,7 @@ const asker = (
 const prEvent = (): Extract<ConnectorDelivery, { kind: 'pr_event' }> => ({
   kind: 'pr_event',
   deliveryId: 'p1',
-  expiresAt: Date.now() + 60_000,
+  expiresAt: EXPIRES_AT,
   conversation: { source: 'github', externalId: 'example/orca#10' },
   event: {
     key: 'k1',
@@ -56,7 +60,7 @@ const prEvent = (): Extract<ConnectorDelivery, { kind: 'pr_event' }> => ({
     number: 10,
     headRef: 'main',
     headSha: 'abc',
-    occurredAt: Date.now()
+    occurredAt: OCCURRED_AT
   }
 })
 

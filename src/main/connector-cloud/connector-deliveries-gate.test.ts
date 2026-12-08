@@ -6,12 +6,15 @@ import { dispatchDelivery } from './connector-deliveries'
 import { dispatchBatch } from './connector-delivery-batches'
 import { fakeSeam } from './fake-connector-seam.test-fixture'
 
+// Fixed timestamps: these tests must not read the wall clock.
+const EXPIRES_AT = 1_700_060_000_000
+
 const send = (
   over: Partial<Extract<ConnectorDelivery, { kind: 'send' }>> = {}
 ): Extract<ConnectorDelivery, { kind: 'send' }> => ({
   kind: 'send',
   deliveryId: 'd1',
-  expiresAt: Date.now() + 60_000,
+  expiresAt: EXPIRES_AT,
   conversation: { source: 'github', externalId: 'example/orca#10' },
   text: 'follow-up',
   asker: {
@@ -138,7 +141,7 @@ describe('dispatchDelivery with the inbound gate and thread direct-pass', () => 
     const start = {
       kind: 'start' as const,
       deliveryId: 's1',
-      expiresAt: Date.now() + 60_000,
+      expiresAt: EXPIRES_AT,
       conversation,
       agent: 'claude',
       placeId: Buffer.from(JSON.stringify(['bot', 'b1'])).toString('base64url'),
