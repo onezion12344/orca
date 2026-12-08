@@ -18,7 +18,15 @@ function graph() {
 }
 
 const plan = (mode, changed = ['src/a.ts'], extra = {}) =>
-  planUnitSelection({ files: FILES, changed, graph: graph(), timings: {}, mode, fullShardCount: 2, ...extra })
+  planUnitSelection({
+    files: FILES,
+    changed,
+    graph: graph(),
+    timings: {},
+    mode,
+    fullShardCount: 2,
+    ...extra
+  })
 
 describe('planUnitSelection', () => {
   it('applies selection on a non-draft pull request', () => {
