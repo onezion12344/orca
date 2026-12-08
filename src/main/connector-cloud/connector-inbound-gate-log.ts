@@ -1,7 +1,8 @@
 // The gate's shadow log: one JSON line per decision, bounded by size, and the aggregate a CLI reads
 // for a period. Sender ids and surfaces are kept; message bodies never are.
-import { readFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import * as z from 'zod'
+import { lazyZodSchema } from '../../shared/schema/lazy-zod-schema'
 import { createBoundedLogFileWriter } from '../observability/bounded-log-file-writer'
 import {
   CONNECTOR_INBOUND_GATE_REASONS,
@@ -15,18 +16,20 @@ const BATCH_WINDOW_MS = 250
 const MAX_READ_FILES = MAX_FILES
 
 /** A decision line, not the writer's `{dropped}` marker or a partial write. */
-const GateRecord = z.object({
-  at: z.number(),
-  deliveryId: z.string(),
-  source: z.string(),
-  surface: z.string(),
-  senderId: z.string().nullable(),
-  senderRole: z.enum(['owner', 'member']).nullable(),
-  mentioned: z.boolean(),
-  decision: z.enum(['would-pass', 'would-block']),
-  reason: z.enum(CONNECTOR_INBOUND_GATE_REASONS),
-  enforced: z.boolean()
-}) satisfies z.ZodType<ConnectorInboundGateRecord>
+const GateRecord = lazyZodSchema(() =>
+  z.object({
+    at: z.number(),
+    deliveryId: z.string(),
+    source: z.string(),
+    surface: z.string(),
+    senderId: z.string().nullable(),
+    senderRole: z.enum(['owner', 'member']).nullable(),
+    mentioned: z.boolean(),
+    decision: z.enum(['would-pass', 'would-block']),
+    reason: z.enum(CONNECTOR_INBOUND_GATE_REASONS),
+    enforced: z.boolean()
+  })
+) satisfies z.ZodType<ConnectorInboundGateRecord>
 
 export type ConnectorInboundGateLog = {
   record: (entry: ConnectorInboundGateRecord) => void
@@ -48,14 +51,16 @@ export function createConnectorInboundGateLog(filePath: string): ConnectorInboun
 }
 
 /** Every line in the log's files, oldest first; a malformed line is skipped. */
-export function readConnectorInboundGateRecords(filePath: string): ConnectorInboundGateRecord[] {
+export async function readConnectorInboundGateRecords(
+  filePath: string
+): Promise<ConnectorInboundGateRecord[]> {
   const records: ConnectorInboundGateRecord[] = []
   // Rotated files are older: the highest suffix first, the active file last.
   for (let index = MAX_READ_FILES; index >= 1; index--) {
     const path = index === 1 ? filePath : `${filePath}.${index - 1}`
     let text: string
     try {
-      text = readFileSync(path, 'utf8')
+      text = await readFile(path, 'utf8')
     } catch {
       continue
     }

@@ -27,7 +27,7 @@ const record = (over: Partial<ConnectorInboundGateRecord> = {}): ConnectorInboun
 })
 
 describe('the inbound gate shadow log', () => {
-  it('records decisions and aggregates them per connector and reason', () => {
+  it('records decisions and aggregates them per connector and reason', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gate-log-'))
     dirs.push(dir)
     const logPath = join(dir, 'gate.ndjson')
@@ -46,7 +46,7 @@ describe('the inbound gate shadow log', () => {
     log.record(record({ at: 9_000, source: 'github', enforced: true }))
     log.close()
 
-    const all = readConnectorInboundGateRecords(logPath)
+    const all = await readConnectorInboundGateRecords(logPath)
     expect(all).toHaveLength(4)
     expect(all[0]).toMatchObject({ source: 'slack', senderId: 'U1', decision: 'would-block' })
 
@@ -69,7 +69,7 @@ describe('the inbound gate shadow log', () => {
     expect(summarizeConnectorInboundGate(all, 8_000, 10_000).bySource.github.enforcedBlocks).toBe(1)
   })
 
-  it('skips a malformed line and an absent file', () => {
+  it('skips a malformed line and an absent file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gate-log-'))
     dirs.push(dir)
     const logPath = join(dir, 'gate.ndjson')
@@ -78,7 +78,7 @@ describe('the inbound gate shadow log', () => {
     log.close()
     // The writer's dropped-line marker is not a decision, and neither is a partial line.
     appendFileSync(logPath, `${JSON.stringify({ at: 4_000, dropped: 2 })}\n{"at":5`)
-    expect(readConnectorInboundGateRecords(join(dir, 'missing.ndjson'))).toEqual([])
-    expect(readConnectorInboundGateRecords(logPath)).toHaveLength(1)
+    expect(await readConnectorInboundGateRecords(join(dir, 'missing.ndjson'))).toEqual([])
+    expect(await readConnectorInboundGateRecords(logPath)).toHaveLength(1)
   })
 })

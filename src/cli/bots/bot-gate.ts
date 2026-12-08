@@ -72,7 +72,7 @@ export const BOT_GATE_HANDLERS: Record<string, CommandHandler> = {
     const logPath =
       getOptionalStringFlag(flags, 'log') ?? path.join(client.userDataPath, GATE_LOG_NAME)
     const result = summarizeConnectorInboundGate(
-      readConnectorInboundGateRecords(logPath),
+      await readConnectorInboundGateRecords(logPath),
       since,
       until
     )

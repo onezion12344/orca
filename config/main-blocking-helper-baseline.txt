@@ -355,9 +355,10 @@
 6 src/main/computer/macos-permissions/macos-computer-use-permission-status.ts
 5 src/main/computer/macos-permissions/macos-computer-use-permissions.ts
 7 src/main/computer/sidecar-transport/sidecar-client.ts
-2 src/main/connector-cloud/connector-cloud-install.ts
+3 src/main/connector-cloud/connector-cloud-install.ts # +1: createConnectorInboundGateLog only queues to the async bounded writer; its sole sync call (the crash-boundary flush) is never reached from this path
 1 src/main/connector-cloud/connector-cloud.ts
 3 src/main/connector-cloud/connector-host-install.ts
+1 src/main/connector-cloud/connector-inbound-gate-log.ts # wraps createBoundedLogFileWriter; the sync flush runs only in close(), which the inbound gate path never calls
 7 src/main/connector-cloud/connector-token-mint.ts
 1 src/main/connector-cloud/connector-turn-outbox-file.ts # Windows only: the addon load (realpathSync, once per process) and a sync DACL read per staged file, plus a second after a failed check; I/O is async
 6 src/main/copilot/hook-service.ts
