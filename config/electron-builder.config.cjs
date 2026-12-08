@@ -431,10 +431,8 @@ module.exports = {
     'out/main/plugins/catalog/plugin-catalog-release-entry.js',
     'out/main/environment-doctor/environment-doctor.js',
     'out/main/environment-doctor/environment-doctor-host.js',
-    // `orca bot gate report` reads the gate's shadow log through these tsc-emitted main modules.
-    'out/main/connector-cloud/connector-inbound-gate.js',
+    // `orca bot gate report` reads the gate's shadow log from the CLI process.
     'out/main/connector-cloud/connector-inbound-gate-log.js',
-    'out/main/observability/bounded-log-file-writer.js',
     // `orca plugin test` and `orca plugin check` load the runtime, kit and hooks in Node.
     'resources/plugins/declarative/*.mjs',
     'out/main/skills/bundled-skill-install/bundled-skill-local-host.js',
