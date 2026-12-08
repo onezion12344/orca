@@ -106,8 +106,39 @@ describe('items write floor', () => {
     const newer = memoryFileOf(BOT_ITEMS_MIGRATIONS)
     migrateSqliteSchema(newer, [...BOT_ITEMS_MIGRATIONS, NO_OP_STEP])
     expect(newer.pragma('user_version', { simple: true })).toBe(5)
+    // The additive step changes no meaning, so the floor stays at the last raising step.
     expect(floorOf(newer)).toBe(4)
     newer.close()
+  })
+
+  it('keeps user_version at 4, which is what official 1.4.285 writes', () => {
+    // 1.4.285 has 4 steps and no floor concept: it refuses any file whose user_version is above 4.
+    // thread_key is therefore open-time DDL, and this test pins the property that matters — the
+    // version 1.4.285 reads never moves.
+    const { path, uid } = itemsFile()
+    const withKey = BotItemsStore.open(path)
+    withKey.setThreadKey(uid, 'github:example/orca#10', BOT)
+    withKey.dispose()
+
+    const db = new SyncDatabase(path)
+    expect(db.pragma('user_version', { simple: true })).toBe(4)
+    expect(
+      db.prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'thread_key'").get()
+    ).toBeDefined()
+    // 1.4.285's four steps are this build's four steps, so it opens the file as current, and its
+    // explicit-column writes (which name no thread_key) still land.
+    expect(migrateSqliteSchema(db, BOT_ITEMS_MIGRATIONS)).toBe('current')
+    db.prepare('UPDATE items SET title = ? WHERE uid = ?').run('by 1.4.285', uid)
+    expect(db.prepare('SELECT thread_key FROM items WHERE uid = ?').get(uid)?.thread_key).toBe(
+      'github:example/orca#10'
+    )
+    db.close()
+    const store = BotItemsStore.open(path)
+    expect(store.get(uid)).toMatchObject({
+      title: 'by 1.4.285',
+      threadKey: 'github:example/orca#10'
+    })
+    store.dispose()
   })
 
   it('keeps writing a file one additive step ahead, leaves its schema alone, and its rows round-trip', () => {
@@ -188,7 +219,11 @@ describe('items write floor', () => {
       halfDone: db
         .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name = 'half_done'")
         .get()
-    }).toEqual({ version: 5, floor: 4, halfDone: undefined })
+    }).toEqual({
+      version: 5,
+      floor: 4,
+      halfDone: undefined
+    })
     db.close()
   })
 })

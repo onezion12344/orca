@@ -39,7 +39,9 @@ export function fakeSeam() {
       listener({ kind: 'snapshot', conversations: [] })
       watchers.add(listener)
       return () => watchers.delete(listener)
-    })
+    }),
+    // A turn's automations record against its linked chat; the tests' stubs ignore the value.
+    linkedChat: vi.fn(() => ({}))
   }
   return {
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the client calls only these seam members.
@@ -49,7 +51,15 @@ export function fakeSeam() {
         recorded: seam.recorded,
         carried: seam.carried,
         known: (_key: unknown, id: string) => recorded.has(id),
-        heldByMute: () => null
+        heldByMute: () => null,
+        // No ledger here: run the delivery, as an unsettled receipt would.
+        run: async (
+          _key: unknown,
+          _id: string,
+          _method: string,
+          _payload: unknown,
+          execute: () => Promise<Delivery>
+        ) => execute()
       }
     } as unknown as ExternalConversationSeam,
     calls: seam,

@@ -11,6 +11,7 @@ const OP_LINK_BEHAVIOR: Record<BotItemsOp, BotItemsDispatchLinkBehavior> = {
   get: 'neutral',
   getStatus: 'neutral',
   byNumber: 'neutral',
+  byThreadKey: 'neutral',
   newestNumber: 'neutral',
   links: 'neutral',
   events: 'neutral',
@@ -34,6 +35,7 @@ const OP_LINK_BEHAVIOR: Record<BotItemsOp, BotItemsDispatchLinkBehavior> = {
   owedCommentAttachmentUploads: 'neutral',
   // Writes that never insert rows into item_links
   set: 'write',
+  setThreadKey: 'write',
   comment: 'write',
   close: 'write',
   usageLimitWait: 'write',

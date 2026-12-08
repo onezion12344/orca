@@ -36,7 +36,9 @@ function fieldName(field: string, t: Translate): string {
     ? t('bots.items.field.doneMeansLower', 'done means')
     : field === 'description'
       ? t('bots.items.field.description', 'description')
-      : t('bots.items.field.title', 'title')
+      : field === 'threadKey'
+        ? t('bots.items.field.threadKey', 'thread key')
+        : t('bots.items.field.title', 'title')
 }
 
 function Diff({ from, to }: { from: string; to: string }): React.JSX.Element {

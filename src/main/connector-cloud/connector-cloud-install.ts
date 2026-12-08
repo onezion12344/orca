@@ -2,6 +2,7 @@ import {
   CONNECTOR_CLOUD_MENTIONED_FEATURE,
   CONNECTOR_REPLIES_STOP_COVERED_FEATURE
 } from '../../shared/connector-cloud-features'
+import type { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
 import { installConnectorStopCoverage } from '../native-chat/agent-session-journal/connector-replies/journal-connector-stop-coverage'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { runtimeConversationHost } from '../external-conversations/external-conversation-runtime-host'
@@ -12,7 +13,12 @@ import { ConnectorCloud } from './connector-cloud'
 import { resolveConnectorOrigin } from './connector-origin'
 import type { ConnectorGitHubInstallations } from './connector-github-installations'
 import type { ConnectorRuntimeKind } from './connector-machine'
-import { connectorBots, type ConnectorPlacesStore } from './connector-places'
+import {
+  connectorBots,
+  placeLaunchTarget,
+  withDiscordWhitelists,
+  type ConnectorPlacesStore
+} from './connector-places'
 import { connectorAccount, desktopConnectorTokenMint } from './connector-token-mint'
 import { connectorTriggers, runTriggerDelivery } from './connector-triggers'
 import { openConnectorTriggerPipeline } from '../triggers/connector-trigger-pipeline'
@@ -26,8 +32,14 @@ import { cancelConnectorConnectsForAccountChange } from './connector-connect'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { handleThreadMute, type ThreadMuteDeps } from './connector-thread-mute'
 import { threadMuteSaves, threadMuteSaving } from './connector-thread-mute-saves'
-import { readThreadMute } from '../external-conversations/external-conversation-link-writes'
+import {
+  linkedBotId,
+  readThreadMute
+} from '../external-conversations/external-conversation-link-writes'
 import type { ExternalConversationLinkStore } from '../external-conversations/external-conversation-links'
+import path from 'node:path'
+import { connectorInboundGateMode, evaluateConnectorInboundGate } from './connector-inbound-gate'
+import { createConnectorInboundGateLog } from './connector-inbound-gate-log'
 
 // A slow GitHub read holds the first hello only this long; a later answer still says a new one.
 const FIRST_GITHUB_ANSWER_WAIT_MS = 3_000
@@ -116,6 +128,33 @@ export function createConnectorCloud({
   // Batches held when Orca last quit go out when due.
   prWaker.resume()
   const muteDeps = threadMuteDeps(runtime, store)
+  const bots = () =>
+    connectorBots(
+      store,
+      runtime.bots.enabled(),
+      // Asks the cloud only for an account with a bot on GitHub.
+      (store.getBots?.() ?? []).some((bot) => bot.github) ? gitHubInstallations.ids() : [],
+      runtime.getConnectorCloud()?.cloudFeatures() ?? null
+    )
+  // Discord people are added for the gate only; the hello payload stays what the cloud expects.
+  const gateBots = () => withDiscordWhitelists(bots(), store.getBots?.() ?? [])
+  const gateMode = connectorInboundGateMode()
+  const gateLog = createConnectorInboundGateLog(
+    path.join(userDataPath, 'connector-inbound-gate.ndjson')
+  )
+  /** The bot a delivery is for: a start's place, or the send's linked chat (thread or bot-chat);
+   *  null when unknown. A batch passes its head's bot instead, before the link exists. */
+  const gateBotId = (
+    delivery: Extract<ConnectorDelivery, { kind: 'start' | 'send' | 'pr_event' }>
+  ): string | null => {
+    if (delivery.kind === 'start') {
+      return placeLaunchTarget(delivery.placeId)?.botId ?? null
+    }
+    if (delivery.kind === 'pr_event') {
+      return null
+    }
+    return linkedBotId(store, delivery.conversation)
+  }
   return new ConnectorCloud({
     userDataPath,
     origin: resolveConnectorOrigin(process.env, environment.isPackaged()),
@@ -133,14 +172,7 @@ export function createConnectorCloud({
       seam: () => runtime.getExternalConversationSeam(),
       resetConversations: () => runtime.getExternalConversationSeam()?.resetAccount(),
       conversationHost: () => runtimeConversationHost(runtime),
-      bots: () =>
-        connectorBots(
-          store,
-          runtime.bots.enabled(),
-          // Asks the cloud only for an account with a bot on GitHub.
-          (store.getBots?.() ?? []).some((bot) => bot.github) ? gitHubInstallations.ids() : [],
-          runtime.getConnectorCloud()?.cloudFeatures() ?? null
-        ),
+      bots,
       beforeFirstHello: async () => {
         await Promise.all([
           runtime.machineNameReady(),
@@ -151,6 +183,27 @@ export function createConnectorCloud({
       },
       triggers: () =>
         connectorTriggers(store.listAutomations(), (hookId) => webhooks.pausing(hookId)),
+      inboundGate: (delivery, batchBotId) => {
+        if (gateMode === 'off') {
+          return null
+        }
+        // Shadow evaluation only observes; it must never fail the delivery it is watching.
+        try {
+          const record = evaluateConnectorInboundGate(
+            delivery,
+            gateBots(),
+            gateMode,
+            batchBotId !== undefined ? batchBotId : gateBotId(delivery)
+          )
+          if (record) {
+            gateLog.record(record)
+          }
+          return record
+        } catch (error) {
+          console.warn('[connectors] inbound gate could not decide a delivery', error)
+          return null
+        }
+      },
       runTrigger: (delivery) =>
         runTriggerDelivery(
           {

@@ -8,7 +8,13 @@ import {
 } from '../../shared/bots/bot-items'
 import { botFailure, botFailureEnglish } from '../../shared/bots/bot-failure-copy'
 import { BotItemError } from './bot-item-error'
-import { assertBotItemLinkRoom, linkWords, type BotItemLinkInput } from './bot-items-input'
+import {
+  assertBotItemLinkRoom,
+  assertBotItemOpen,
+  assertBotItemOwner,
+  linkWords,
+  type BotItemLinkInput
+} from './bot-items-input'
 import { hasKeptWaitingAsks, waitingAskOf } from './bot-item-waiting-ask-keep'
 import { eventRecordOf, itemRecordOf, linkRecordOf, statusOf } from './bot-items-rows'
 import type { BotItemEventRecord, BotItemLinkRecord, BotItemRecord } from './bot-items-schema'
@@ -65,6 +71,16 @@ export class BotItemsTables {
 
   byNumber(number: number): BotItemRecord | null {
     const row = this.db.prepare('SELECT * FROM items WHERE number = ?').get(number)
+    return row ? itemRecordOf(row) : null
+  }
+
+  /** The open item following an external thread, if one does. */
+  byThreadKey(threadKey: string): BotItemRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM items WHERE thread_key = ? AND status NOT IN ('done', 'canceled') LIMIT 1`
+      )
+      .get(threadKey)
     return row ? itemRecordOf(row) : null
   }
 
@@ -164,7 +180,8 @@ export class BotItemsTables {
     actor: BotItemActor,
     reopenTo?: BotItemStatus
   ): void {
-    assertBotItemOwnerWrite(item, actor, reopenTo)
+    assertBotItemOwner(item, actor)
+    assertBotItemOpen(item, reopenTo)
     if (isOpenBotItemStatus(item.status)) {
       return
     }
@@ -196,6 +213,7 @@ export class BotItemsTables {
     now: number,
     closeNote: string | null = null
   ): void {
+    this.assertThreadKeyFreeOnReopen(uid, status)
     const closed = !isOpenBotItemStatus(status)
     if (closed || status === 'needs_you') {
       this.endSnooze(uid, actor, now)
@@ -212,6 +230,31 @@ export class BotItemsTables {
         closed ? now : null,
         uid
       )
+  }
+
+  /** One open item owns a thread: reopening a closed item whose key another open item took fails
+   *  here with words, not the index's raw `UNIQUE constraint failed`. */
+  private assertThreadKeyFreeOnReopen(uid: string, status: BotItemStatus): void {
+    if (!isOpenBotItemStatus(status)) {
+      return
+    }
+    const moving = this.db.prepare('SELECT number, thread_key FROM items WHERE uid = ?').get(uid)
+    const threadKey = typeof moving?.thread_key === 'string' ? moving.thread_key : null
+    if (threadKey === null) {
+      return
+    }
+    const holder = this.db
+      .prepare(
+        `SELECT number FROM items WHERE thread_key = ? AND uid != ?
+           AND status NOT IN ('done', 'canceled') LIMIT 1`
+      )
+      .get(threadKey, uid)
+    if (holder) {
+      throw new BotItemError(
+        'invalid_argument',
+        `Thread ${threadKey} now routes to item ${Number(holder.number)}. Clear it there or on item ${Number(moving?.number)} before reopening.`
+      )
+    }
   }
 
   /** A move to Waiting and its status event, whose note says what it waits on. */
@@ -274,60 +317,5 @@ export class BotItemsTables {
     for (const link of fresh.values()) {
       insert.run(uid, link.kind, link.ref, eventId)
     }
-  }
-}
-
-/** The owner-write rules readable from the item alone: its bot's, and open unless this reopens it. */
-export function assertBotItemOwnerWrite(
-  item: BotItemRecord,
-  actor: BotItemActor,
-  reopenTo?: BotItemStatus
-): void {
-  if (actor.kind === 'bot' && actor.botId !== item.ownerBotId) {
-    throw new BotItemError(
-      'not_owner',
-      `Item ${item.number} belongs to another bot. Read it, or ask its bot.`
-    )
-  }
-  assertBotItemOpen(item, reopenTo)
-}
-
-/** Links on an open item: any agent attaches its own work (workers it started, PRs, URLs, files) to
- *  any item here; only the item's own agent links another's workers. `startedBy` names a Dispatch's
- *  starting agent, read only for a link by someone else. */
-export function assertBotItemAttach(
-  item: BotItemRecord,
-  actor: BotItemActor,
-  links: readonly BotItemLinkInput[],
-  startedBy: (dispatchId: string) => string | null
-): void {
-  if (actor.kind === 'bot' && actor.botId !== item.ownerBotId) {
-    const other = links.find(
-      (link) => link.kind === 'dispatch' && startedBy(link.ref) !== actor.botId
-    )
-    if (other) {
-      throw new BotItemError(
-        'not_owner',
-        `Item ${item.number} belongs to another bot: link only workers you started, not dispatch:${other.ref}.`
-      )
-    }
-    if (!isOpenBotItemStatus(item.status)) {
-      throw new BotItemError('item_closed', `Item ${item.number} is closed. Ask its bot.`)
-    }
-    return
-  }
-  assertBotItemOpen(item)
-}
-
-function assertBotItemOpen(item: BotItemRecord, reopenTo?: BotItemStatus): void {
-  if (isOpenBotItemStatus(item.status)) {
-    return
-  }
-  const closed = item.status === 'done' ? 'done' : 'canceled'
-  if (reopenTo !== 'planned' && reopenTo !== 'working') {
-    throw new BotItemError(
-      'item_closed',
-      `Item ${item.number} is ${closed}; reopen it with \`--status planned\` or \`--status in-progress\`, or comment on it.`
-    )
   }
 }

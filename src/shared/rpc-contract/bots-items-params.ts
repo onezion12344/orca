@@ -107,6 +107,15 @@ export const BotItemsLink = lazyZodSchema(() =>
   })
 )
 
+export const BotItemsThreadKey = lazyZodSchema(() =>
+  z.object({
+    ...Caller,
+    item: Item,
+    /** `source:externalId` of the thread follow-ups route back through; null clears it. */
+    threadKey: z.union([z.string().min(1).max(1024), z.null()])
+  })
+)
+
 export const BotItemsList = lazyZodSchema(() =>
   z.object({
     callerSessionId: OptionalString,

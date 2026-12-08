@@ -16,6 +16,8 @@ import {
   type SendDelivery,
   type ThreadDelivery
 } from './connector-deliveries'
+import { admitInboundDelivery } from './connector-delivery-admission'
+import { placeLaunchTarget } from './connector-places'
 
 /** A start or send and the sends queued right behind it in the same poll: the same person's, run
  *  as one turn. Anything else, and a send that is its own bare mention, goes on its own. */
@@ -88,16 +90,54 @@ export function dispatchBatch(
   machine: DispatchMachine,
   batch: readonly [RequestDelivery, ...SendDelivery[]],
   msLeft: (expiresAt: number) => number,
-  outboxAccount: string | null = null
+  outboxAccount: string | null = null,
+  /** The batch already passed the gate (its head was refused and it was re-batched). */
+  gated = false
 ): DispatchedDelivery[] {
   const [head, ...rest] = batch
   const late = rest.filter(
     (delivery) => msLeft(delivery.expiresAt) < CONNECTOR_CLIENT_LIMITS.minDeadlineLeftMs
   )
-  const later = rest.filter((delivery) => !late.includes(delivery))
-  const first = dispatchDelivery(seam, host, machine, head, msLeft, later, outboxAccount)
+  // Only the head reaches `dispatchDelivery` on the carried path, so the later sends are gated here
+  // once; a blocker is refused rather than carried, and its words never join the head's turn. A
+  // head start's link is written only when the head runs, so its bot answers for the whole batch.
+  const headBotId =
+    head.kind === 'start' ? (placeLaunchTarget(head.placeId)?.botId ?? null) : undefined
+  const decisions = rest
+    .filter((delivery) => !late.includes(delivery))
+    .map((delivery) => ({
+      delivery,
+      admission: gated
+        ? ({ kind: 'continue' } as const)
+        : admitInboundDelivery(
+            machine,
+            delivery,
+            seam.receipts.known(delivery.conversation, delivery.deliveryId),
+            headBotId
+          )
+    }))
+  const later = decisions
+    .filter(({ admission }) => admission.kind === 'continue')
+    .map(({ delivery }) => delivery)
+  const blocked = decisions.flatMap(({ delivery, admission }) =>
+    admission.kind === 'refuse' ? [{ delivery, result: admission.result }] : []
+  )
+  const first = dispatchDelivery(
+    seam,
+    host,
+    machine,
+    head,
+    msLeft,
+    later,
+    outboxAccount,
+    undefined,
+    gated
+  )
   if (!first) {
-    return late.map((delivery) => refuse(delivery.deliveryId, { outcome: 'expired' }))
+    return [
+      ...blocked.map(({ delivery, result }) => refuse(delivery.deliveryId, result)),
+      ...late.map((delivery) => refuse(delivery.deliveryId, { outcome: 'expired' }))
+    ]
   }
   const carriedBy = (done: Promise<ConnectorDeliveryResult>) => (delivery: SendDelivery) =>
     seam.receipts.carried(delivery.conversation, delivery.deliveryId, delivery.text, done)
@@ -115,7 +155,9 @@ export function dispatchBatch(
         msLeft,
         later.slice(index + 1),
         outboxAccount,
-        before.then((turn) => turn !== null)
+        before.then((turn) => turn !== null),
+        // Its gate decision was recorded above, with the batch.
+        true
       )
       const ownCarries = own?.carriedLater ?? Promise.resolve(false)
       carrier = Promise.all([before, ownCarries]).then(
@@ -143,13 +185,15 @@ export function dispatchBatch(
           ...(first.waitForAdmission ? { waitForAdmission: true as const } : {}),
           done: carriedBy(first.done)(delivery)
         }))
-      : // Refused before the seam (expired, unsupported): the later ones go on as their own batch.
+      : // Refused before the seam (expired, unsupported): the later ones go on as their own batch,
+        // already gated above.
         next
-        ? dispatchBatch(seam, host, machine, [next, ...after], msLeft, outboxAccount)
+        ? dispatchBatch(seam, host, machine, [next, ...after], msLeft, outboxAccount, true)
         : []
   return [
     first,
     ...carried,
+    ...blocked.map(({ delivery, result }) => refuse(delivery.deliveryId, result)),
     ...late.map((delivery) => refuse(delivery.deliveryId, { outcome: 'expired' }))
   ]
 }

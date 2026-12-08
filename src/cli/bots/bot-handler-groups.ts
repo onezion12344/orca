@@ -43,10 +43,16 @@ export const BOT_HANDLER_GROUPS: HandlerGroup[] = [
       'bot item done',
       'bot item cancel',
       'bot item link',
+      'bot item thread-key',
       'bot item list',
       'bot item show'
     ],
     load: async () => (await import('./bot-items.js')).BOT_ITEM_HANDLERS
+  },
+  {
+    name: 'bot-gate',
+    keys: ['bot gate report'],
+    load: async () => (await import('./bot-gate.js')).BOT_GATE_HANDLERS
   },
   {
     name: 'bot-import',

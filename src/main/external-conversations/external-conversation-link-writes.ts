@@ -54,6 +54,14 @@ export function writeLinkFact(
   return true
 }
 
+/** The bot a conversation is linked to, a thread or its Chat alike; null when none is. */
+export function linkedBotId(
+  store: ExternalConversationLinkStore,
+  key: ConversationKey
+): string | null {
+  return findLink(store, key)?.link.bot?.botId ?? null
+}
+
 /** A bot thread's bot and whether someone muted it there; `not_bot` for another chat's link, null
  *  when it has none here. */
 export function readThreadMute(

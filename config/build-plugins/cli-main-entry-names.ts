@@ -36,6 +36,10 @@ export const CLI_MAIN_ENTRY_NAMES = [
   'startup/network-compatibility/http1-compatibility-marker',
   // The CLI's own app environment, so main-process hook removers can resolve profile paths.
   'backend/node-service-environment',
+  // `orca bot item` parses and prints thread keys in the CLI process.
+  'bots/bot-items-thread-key',
+  // `orca bot gate report` reads the gate's shadow log in the CLI process.
+  'connector-cloud/connector-inbound-gate-log',
   // `orca mcp connect` gets the MCP SDK (a devDependency) bundled in; the packaged CLI can't resolve it.
   'mcp-servers/agent-files/mcp-connect-bridge'
 ] as const
