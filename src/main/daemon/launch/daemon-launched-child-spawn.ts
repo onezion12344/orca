@@ -49,7 +49,6 @@ export function buildDaemonScriptArgs(
 ): string[] {
   const {
     socketPath,
-    tokenPath,
     pidPath,
     launchNonce,
     entryPath,
@@ -57,11 +56,10 @@ export function buildDaemonScriptArgs(
     extractedGeneration,
     macosLoginSessionWatch
   } = options
+  // The token path travels in the child environment, never in argv (visible via ps).
   return [
     '--socket',
     socketPath,
-    '--token',
-    tokenPath,
     '--pid-record',
     pidPath,
     '--launch-nonce',
@@ -102,7 +100,9 @@ export function spawnDaemonChildProcess(
     ...(isBunCompiledExecutable() ? { BUN_BE_BUN: '1' } : {}),
     ...hostMallocTunablesDaemonEnv(),
     // The detached daemon lacks AppEnvironment; rcfiles must stay outside swept temporary directories.
-    ORCA_USER_DATA_PATH: userDataPath
+    ORCA_USER_DATA_PATH: userDataPath,
+    // The daemon mints its token and writes it here at 0600; the secret never enters argv.
+    ORCA_DAEMON_TOKEN_FILE: options.tokenPath
   }
   // Every PTY inherits this environment (#21119).
   removeChromiumDisabledSessionBus(daemonEnv)

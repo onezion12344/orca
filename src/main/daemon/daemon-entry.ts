@@ -39,6 +39,7 @@ async function main(): Promise<void> {
   const {
     socketPath,
     tokenPath,
+    token,
     pidPath,
     launchNonce,
     entryPath,
@@ -176,6 +177,7 @@ async function main(): Promise<void> {
   daemon = await startDaemon({
     socketPath,
     tokenPath,
+    ...(token ? { token } : {}),
     providerSpawn:
       process.platform === 'darwin' &&
       process.ppid === 1 &&

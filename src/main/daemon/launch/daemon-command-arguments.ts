@@ -1,6 +1,11 @@
+import { join } from 'node:path'
+import { PROTOCOL_VERSION } from '../protocol/daemon-protocol-version'
+
 export type ParsedDaemonArgs = {
   socketPath: string
   tokenPath: string
+  /** Caller-supplied auth token; when absent the daemon mints a random one. */
+  token?: string
   pidPath?: string
   launchNonce?: string
   entryPath?: string
@@ -10,6 +15,44 @@ export type ParsedDaemonArgs = {
   loginSessionWatch?: boolean
   freshDaemonScope?: boolean
   logFilePath?: string
+}
+
+function defaultTokenPath(socketPath: string): string {
+  // POSIX daemon sockets sit beside the token file: daemon-v66.sock -> daemon-v66.token.
+  const sibling = socketPath.replace(/\.sock$/i, '.token')
+  if (sibling !== socketPath) {
+    return sibling
+  }
+  // Windows named pipes have no sibling path; fall back to the canonical data dir.
+  return process.env.ORCA_USER_DATA_PATH
+    ? join(process.env.ORCA_USER_DATA_PATH, 'daemon', `daemon-v${PROTOCOL_VERSION}.token`)
+    : ''
+}
+
+type TokenSource = { tokenPath: string; token?: string }
+
+/**
+ * The token itself never needs to be in argv. Accept, in order: `--token <path>` for
+ * older callers, `ORCA_DAEMON_TOKEN_FILE` (path), `ORCA_DAEMON_TOKEN` (a path, or the
+ * token value itself), then the canonical 0600 token file beside the socket.
+ */
+function resolveTokenSource(explicitPath: string, socketPath: string): TokenSource {
+  if (explicitPath) {
+    return { tokenPath: explicitPath }
+  }
+  const tokenFile = process.env.ORCA_DAEMON_TOKEN_FILE?.trim()
+  if (tokenFile) {
+    return { tokenPath: tokenFile }
+  }
+  const envToken = process.env.ORCA_DAEMON_TOKEN?.trim()
+  if (envToken) {
+    const looksLikePath =
+      envToken.includes('/') || envToken.includes('\\') || envToken.endsWith('.token')
+    return looksLikePath
+      ? { tokenPath: envToken }
+      : { tokenPath: defaultTokenPath(socketPath), token: envToken }
+  }
+  return { tokenPath: defaultTokenPath(socketPath) }
 }
 
 export function parseArgs(argv: string[]): ParsedDaemonArgs {
@@ -56,8 +99,9 @@ export function parseArgs(argv: string[]): ParsedDaemonArgs {
     }
   }
 
-  if (!socketPath || !tokenPath) {
-    throw new Error('Usage: daemon-entry --socket <path> --token <path> [--log-file <path>]')
+  const tokenSource = resolveTokenSource(tokenPath, socketPath)
+  if (!socketPath || !tokenSource.tokenPath) {
+    throw new Error('Usage: daemon-entry --socket <path> [--token <path>] [--log-file <path>]')
   }
 
   if ((pidPath && !launchNonce) || (!pidPath && launchNonce)) {
@@ -66,7 +110,8 @@ export function parseArgs(argv: string[]): ParsedDaemonArgs {
 
   return {
     socketPath,
-    tokenPath,
+    tokenPath: tokenSource.tokenPath,
+    ...(tokenSource.token ? { token: tokenSource.token } : {}),
     ...(pidPath ? { pidPath, launchNonce } : {}),
     ...(entryPath ? { entryPath } : {}),
     ...(appVersion ? { appVersion } : {}),

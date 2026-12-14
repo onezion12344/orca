@@ -22,11 +22,15 @@ export function commandLineMatchesDaemon(
   socketPath: string,
   tokenPath: string
 ): boolean {
-  return (
-    (commandLine.includes('daemon-entry') || commandLine.includes('orca-terminal-host')) &&
-    commandLine.includes(socketPath) &&
-    commandLine.includes(tokenPath)
-  )
+  if (
+    !(commandLine.includes('daemon-entry') || commandLine.includes('orca-terminal-host')) ||
+    !commandLine.includes(socketPath)
+  ) {
+    return false
+  }
+  // Daemons launched before the argv change still carry `--token <path>`; newer ones
+  // keep the token out of argv. When present, it must still name the expected file.
+  return commandLine.includes('--token') ? commandLine.includes(tokenPath) : true
 }
 
 export function isNoSuchProcessError(error: unknown): boolean {

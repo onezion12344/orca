@@ -244,7 +244,9 @@ export async function tryLaunchRustDaemon(
       })
   const daemonEnv: NodeJS.ProcessEnv = {
     ...process.env,
-    ORCA_USER_DATA_PATH: params.userDataPath
+    ORCA_USER_DATA_PATH: params.userDataPath,
+    // Token path travels in the environment; argv must stay free of --token.
+    ORCA_DAEMON_TOKEN_FILE: params.tokenPath
   }
   removeChromiumDisabledSessionBus(daemonEnv)
 

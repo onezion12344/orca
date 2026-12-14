@@ -8,6 +8,8 @@ import { defaultHostTerminalLedgerDir } from '../admission/host-terminal-ledger'
 export type DaemonStartOptions = {
   socketPath: string
   tokenPath: string
+  /** Caller-supplied auth token; when absent the server mints a random one. */
+  token?: string
   pidPath?: string
   launchNonce?: string
   startedAtMs?: number
@@ -49,6 +51,7 @@ export async function startDaemon(opts: DaemonStartOptions): Promise<DaemonHandl
   const server = new DaemonServer({
     socketPath: opts.socketPath,
     tokenPath: opts.tokenPath,
+    ...(opts.token ? { token: opts.token } : {}),
     ...(opts.pidPath ? { pidPath: opts.pidPath } : {}),
     ...(opts.launchNonce ? { launchNonce: opts.launchNonce } : {}),
     ...(opts.startedAtMs ? { startedAtMs: opts.startedAtMs } : {}),

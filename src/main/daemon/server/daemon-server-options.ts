@@ -6,6 +6,8 @@ import type { HostTerminalPolicy } from '../admission/host-terminal-policy'
 export type DaemonServerOptions = {
   socketPath: string
   tokenPath: string
+  /** Caller-supplied auth token; when absent the server mints a random one. */
+  token?: string
   pidPath?: string
   launchNonce?: string
   startedAtMs?: number

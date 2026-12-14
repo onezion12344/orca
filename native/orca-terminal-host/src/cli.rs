@@ -76,9 +76,21 @@ impl DaemonArgs {
             }
         }
 
+        if token_path.is_empty() {
+            // The token path can arrive in the environment instead of argv.
+            token_path = env::var("ORCA_DAEMON_TOKEN_FILE")
+                .or_else(|_| env::var("ORCA_DAEMON_TOKEN"))
+                .unwrap_or_default();
+        }
+        if token_path.is_empty() {
+            if let Some(stem) = socket_path.strip_suffix(".sock") {
+                token_path = format!("{stem}.token");
+            }
+        }
+
         if socket_path.is_empty() || token_path.is_empty() {
             return Err(
-                "Usage: orca-terminal-host --socket <path> --token <path> [--log-file <path>]"
+                "Usage: orca-terminal-host --socket <path> [--token <path>] [--log-file <path>]"
                     .into(),
             );
         }

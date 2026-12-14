@@ -105,7 +105,7 @@ export class DaemonServer {
     const startedAtMs =
       options.startedAtMs ?? (hasIdentity ? Date.now() - process.uptime() * 1000 : null)
     this.terminalPolicyNonce = launchNonce ?? randomUUID()
-    const token = randomUUID()
+    const token = options.token ?? randomUUID()
 
     this.providerWork = {
       providerSpawn: options.providerSpawn === true,

@@ -97,7 +97,9 @@ export async function readMacDaemonRecoveryJob(
     launchNonce.startsWith('--') ||
     !args.includes('--login-session-watch') ||
     argument('--socket') !== socketPath ||
-    argument('--token') !== getDaemonTokenPath(runtimeDir, protocolVersion) ||
+    // Newer daemons keep the token path out of argv; an older one must still name the expected file.
+    (argument('--token') !== undefined &&
+      argument('--token') !== getDaemonTokenPath(runtimeDir, protocolVersion)) ||
     argument('--pid-record') !== pidPath
   ) {
     return null

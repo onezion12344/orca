@@ -66,6 +66,8 @@ function buildMacDaemonLaunchJob(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ORCA_USER_DATA_PATH: options.userDataPath,
+    // Token path travels in the environment; argv must stay free of --token.
+    ORCA_DAEMON_TOKEN_FILE: options.tokenPath,
     ORCA_PROVIDER_HOST: '1'
   }
   // Plain Node does not use Electron’s Node-mode switch or inherited IPC descriptors.

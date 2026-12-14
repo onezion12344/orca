@@ -21,6 +21,8 @@ import { DaemonServerLifecycle } from './daemon-server-lifecycle'
 export type DaemonRelayServerOptions = {
   socketPath: string
   tokenPath: string
+  /** Caller-supplied auth token; when absent the server mints a random one. */
+  token?: string
   pidPath?: string
   launchNonce?: string
   startedAtMs?: number
@@ -60,7 +62,7 @@ export class DaemonRelayServer {
     const launchNonce = options.launchNonce ?? (hasIdentity ? randomUUID() : null)
     const startedAtMs =
       options.startedAtMs ?? (hasIdentity ? Date.now() - process.uptime() * 1000 : null)
-    const token = randomUUID()
+    const token = options.token ?? randomUUID()
 
     this.streamDataBatcher = new DaemonStreamDataBatcher(
       (clientId) => this.connections.get(clientId),

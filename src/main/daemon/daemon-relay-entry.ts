@@ -38,6 +38,7 @@ export async function runRelayDaemonEntry(argv = process.argv.slice(2)): Promise
   const {
     socketPath,
     tokenPath,
+    token,
     pidPath,
     launchNonce,
     entryPath,
@@ -105,6 +106,7 @@ export async function runRelayDaemonEntry(argv = process.argv.slice(2)): Promise
   server = new DaemonRelayServer({
     socketPath,
     tokenPath,
+    ...(token ? { token } : {}),
     providerSpawn: canHostProviderSpawn(),
     ...(pidPath ? { pidPath } : {}),
     ...(launchNonce ? { launchNonce } : {}),
