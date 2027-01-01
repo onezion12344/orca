@@ -37,6 +37,7 @@ import {
 } from '#shared/bots/sidebar/bot-sidebar-host-filter'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useAppStore } from '@/store'
 import {
   isSharedBotHost,
   useSharedBotHosts,
@@ -51,7 +52,6 @@ import { setBotListShowHidden } from '#shared/bots/sidebar/bot-list-layout'
 import { BotListGroupsDialog } from './BotListGroupsDialog'
 import { BOT_SORT_LABELS } from './ordering/bot-manual-sort-switch'
 import { appStoreActions } from '@/store/actions'
-import { useAppStore } from '@/store'
 
 const SORT_DESCRIPTIONS: Partial<Record<BotSidebarSortBy, (t: Translate) => string>> = {
   manual: (t) =>
@@ -129,118 +129,121 @@ export function BotSidebarOptionsMenu({
   return (
     <>
       <SidebarOptionsPopover
-      ariaLabel={
-        activeFilterCount > 0
-          ? t('bots.options.activeFilters', 'Bot options ({{count}} filters active)', {
-              count: activeFilterCount,
-              defaultValue_one: 'Bot options ({{count}} filter active)'
-            })
-          : title
-      }
-      tooltip={title}
-      onMenuOpenChange={onMenuOpenChange}
-    >
-      {showHosts ? (
-        <>
-          <SectionHeading section="show" />
-          <BotHostsOptionItem botHostOptions={botHostOptions} />
-          <DropdownMenuSeparator />
-        </>
-      ) : null}
-      <OptionChoiceSubmenu
-        label={t('bots.options.sortBy', 'Sort by')}
-        choices={choices}
-        value={view.sortBy}
-        onChange={(sortBy) => setView({ sortBy })}
-      />
-      <DropdownMenuSub>
-        <DropdownMenuSubTrigger>
-          {t('bots.options.workerDisplay', 'Worker display')}
-        </DropdownMenuSubTrigger>
-        <DropdownMenuSubContent>
-          <RowDisplayItems
-            display={view.workerDisplay}
-            onChange={(patch) => setView({ workerDisplay: { ...view.workerDisplay, ...patch } })}
-          />
-        </DropdownMenuSubContent>
-      </DropdownMenuSub>
-      <DropdownMenuSeparator />
-      <DropdownMenuLabel>{t('bots.listGroups.title', 'Sidebar groups')}</DropdownMenuLabel>
-      <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>
-        <FolderPlus className="size-3.5" />
-        {t('bots.listGroups.manage', 'Manage sidebar groups…')}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <SectionHeading section="filters" />
-      <FilterToggleRow
-        icon={<Moon className="size-3.5" />}
-        label={t('bots.options.hideSleepingBots', 'Hide sleeping bots')}
-        ariaLabel={t(
-          'bots.options.hideSleepingBotsAria',
-          'Hide bots with nothing running, waiting on you, or unread'
-        )}
-        checked={view.hideSleepingBots}
-        onChange={(hideSleepingBots) => setView({ hideSleepingBots })}
-      />
-      <FilterToggleRow
-        icon={<Pause className="size-3.5" />}
-        label={t('bots.options.hidePaused', 'Hide paused bots')}
-        checked={view.hidePausedBots}
-        onChange={(hidePausedBots) => setView({ hidePausedBots })}
-      />
-      <FilterToggleRow
-        icon={<GitBranch className="size-3.5" />}
-        label={t('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}
-        ariaLabel={t(
-          'bots.options.hideSleepingWorkersAria',
-          "Hide a bot's worker workspaces that have nothing running"
-        )}
-        checked={view.hideSleepingWorkers}
-        onChange={(hideSleepingWorkers) => setView({ hideSleepingWorkers })}
-      />
-      <FilterToggleRow
-        icon={<Eye className="size-3.5" />}
-        label={t('bots.listGroups.showHidden', 'Show hidden bots')}
-        checked={listLayout.showHidden}
-        onChange={(showHidden) => setListLayout(setBotListShowHidden(listLayout, showHidden))}
-      />
-      {showHidePoppedOut ? (
-        <FilterToggleRow
-          icon={<SquareArrowOutUpRight className="size-3.5" />}
-          label={t('bots.options.hidePoppedOut', 'Hide popped-out bots')}
-          checked={view.hidePoppedOutBots}
-          onChange={(hidePoppedOutBots) => setView({ hidePoppedOutBots })}
-        />
-      ) : null}
-      {showHideShared ? (
-        <FilterToggleRow
-          icon={<Users className="size-3.5" />}
-          label={t('bots.options.hideShared', 'Hide shared agents')}
-          checked={view.hideSharedBots}
-          onChange={(hideSharedBots) => setView({ hideSharedBots })}
-        />
-      ) : null}
-      {activeFilterCount > 0 ? (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            onSelect={() => {
-              setView({
-                hidePausedBots: false,
-                hideSleepingBots: false,
-                hideSleepingWorkers: false,
-                ...(showHidePoppedOut ? { hidePoppedOutBots: false } : {}),
-                ...(showHideShared ? { hideSharedBots: false } : {})
+        ariaLabel={
+          activeFilterCount > 0
+            ? t('bots.options.activeFilters', 'Bot options ({{count}} filters active)', {
+                count: activeFilterCount,
+                defaultValue_one: 'Bot options ({{count}} filter active)'
               })
-              if (hostFiltered) {
-                appStoreActions.setBotsVisibleHostIds(null)
-              }
-            }}
-          >
-            <FunnelX className="size-3.5" />
-            {t('bots.items.filter.clearAll', 'Clear filters')}
-          </DropdownMenuItem>
-        </>
-      ) : null}
-    </SidebarOptionsPopover>  )
+            : title
+        }
+        tooltip={title}
+        onMenuOpenChange={onMenuOpenChange}
+      >
+        {showHosts ? (
+          <>
+            <SectionHeading section="show" />
+            <BotHostsOptionItem botHostOptions={botHostOptions} />
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <OptionChoiceSubmenu
+          label={t('bots.options.sortBy', 'Sort by')}
+          choices={choices}
+          value={view.sortBy}
+          onChange={(sortBy) => setView({ sortBy })}
+        />
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            {t('bots.options.workerDisplay', 'Worker display')}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <RowDisplayItems
+              display={view.workerDisplay}
+              onChange={(patch) => setView({ workerDisplay: { ...view.workerDisplay, ...patch } })}
+            />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>{t('bots.listGroups.title', 'Sidebar groups')}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => setGroupsOpen(true)}>
+          <FolderPlus className="size-3.5" />
+          {t('bots.listGroups.manage', 'Manage sidebar groups…')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <SectionHeading section="filters" />
+        <FilterToggleRow
+          icon={<Moon className="size-3.5" />}
+          label={t('bots.options.hideSleepingBots', 'Hide sleeping bots')}
+          ariaLabel={t(
+            'bots.options.hideSleepingBotsAria',
+            'Hide bots with nothing running, waiting on you, or unread'
+          )}
+          checked={view.hideSleepingBots}
+          onChange={(hideSleepingBots) => setView({ hideSleepingBots })}
+        />
+        <FilterToggleRow
+          icon={<Pause className="size-3.5" />}
+          label={t('bots.options.hidePaused', 'Hide paused bots')}
+          checked={view.hidePausedBots}
+          onChange={(hidePausedBots) => setView({ hidePausedBots })}
+        />
+        <FilterToggleRow
+          icon={<GitBranch className="size-3.5" />}
+          label={t('bots.options.hideSleepingWorkers', 'Hide sleeping workers')}
+          ariaLabel={t(
+            'bots.options.hideSleepingWorkersAria',
+            "Hide a bot's worker workspaces that have nothing running"
+          )}
+          checked={view.hideSleepingWorkers}
+          onChange={(hideSleepingWorkers) => setView({ hideSleepingWorkers })}
+        />
+        <FilterToggleRow
+          icon={<Eye className="size-3.5" />}
+          label={t('bots.listGroups.showHidden', 'Show hidden bots')}
+          checked={listLayout.showHidden}
+          onChange={(showHidden) => setListLayout(setBotListShowHidden(listLayout, showHidden))}
+        />
+        {showHidePoppedOut ? (
+          <FilterToggleRow
+            icon={<SquareArrowOutUpRight className="size-3.5" />}
+            label={t('bots.options.hidePoppedOut', 'Hide popped-out bots')}
+            checked={view.hidePoppedOutBots}
+            onChange={(hidePoppedOutBots) => setView({ hidePoppedOutBots })}
+          />
+        ) : null}
+        {showHideShared ? (
+          <FilterToggleRow
+            icon={<Users className="size-3.5" />}
+            label={t('bots.options.hideShared', 'Hide shared agents')}
+            checked={view.hideSharedBots}
+            onChange={(hideSharedBots) => setView({ hideSharedBots })}
+          />
+        ) : null}
+        {activeFilterCount > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                setView({
+                  hidePausedBots: false,
+                  hideSleepingBots: false,
+                  hideSleepingWorkers: false,
+                  ...(showHidePoppedOut ? { hidePoppedOutBots: false } : {}),
+                  ...(showHideShared ? { hideSharedBots: false } : {})
+                })
+                if (hostFiltered) {
+                  appStoreActions.setBotsVisibleHostIds(null)
+                }
+              }}
+            >
+              <FunnelX className="size-3.5" />
+              {t('bots.items.filter.clearAll', 'Clear filters')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </SidebarOptionsPopover>
+      <BotListGroupsDialog open={groupsOpen} onOpenChange={setGroupsOpen} />
+    </>
+  )
 }

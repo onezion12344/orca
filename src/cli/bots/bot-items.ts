@@ -58,7 +58,7 @@ function print<T extends BotItemsView>(
 }
 
 type BotItemWrite =
-  `bots.items.${'add' | 'cancel' | 'comment' | 'done' | 'link' | 'reassign' | 'set'}`
+  `bots.items.${'add' | 'cancel' | 'comment' | 'done' | 'link' | 'reassign' | 'set' | 'thread-key'}`
 
 async function write(
   { client, json, flags }: HandlerContext,
