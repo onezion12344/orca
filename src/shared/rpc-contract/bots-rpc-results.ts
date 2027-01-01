@@ -241,6 +241,7 @@ export type BotRpcResults = {
   'bots.items.reassign': BotItemWriteAnswer
   'bots.items.set': BotItemWriteAnswer
   'bots.items.show': BotItemShown & { nextCursor?: string }
+  'bots.items.thread-key': BotItemWriteAnswer
   'bots.kickoff.retry': { retried: boolean }
   'bots.list': BotsListAnswer
   'bots.lookAround.lookNow': { started: true }

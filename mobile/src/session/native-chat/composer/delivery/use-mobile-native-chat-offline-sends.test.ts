@@ -138,11 +138,7 @@ describe('useMobileNativeChatOfflineQueue', () => {
     })
   }
 
-  async function reconnect(
-    send: Send,
-    scope = SCOPE,
-    autoResuming = false
-  ): Promise<void> {
+  async function reconnect(send: Send, scope = SCOPE, autoResuming = false): Promise<void> {
     await act(async () =>
       renderer?.update(createElement(Harness, { scope, lock: null, send, autoResuming }))
     )

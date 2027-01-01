@@ -15,6 +15,7 @@ const OP_MARK_REACH: Record<BotItemsOp, BotItemMarkReach> = {
   get: 'none',
   getStatus: 'none',
   byNumber: 'none',
+  byThreadKey: 'none',
   newestNumber: 'none',
   links: 'none',
   events: 'none',
@@ -63,6 +64,7 @@ const OP_MARK_REACH: Record<BotItemsOp, BotItemMarkReach> = {
   markMailSent: 'none',
   // Writes to one named item. A reassign changes the item's owner, so a read for either bot names it.
   set: 'uid',
+  setThreadKey: 'uid',
   comment: 'uid',
   close: 'uid',
   link: 'uid',

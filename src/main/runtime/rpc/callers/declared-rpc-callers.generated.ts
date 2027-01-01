@@ -429,6 +429,7 @@ export const DECLARED_RPC_CALLERS: Readonly<Record<string, RpcMethodCallers>> = 
   'bots.items.reassign': CALLERS_0,
   'bots.items.set': CALLERS_0,
   'bots.items.show': CALLERS_0,
+  'bots.items.thread-key': CALLERS_0,
   'bots.kickoff.retry': CALLERS_1,
   'bots.lark.cancelQr': CALLERS_11,
   'bots.lark.checkApproval': CALLERS_11,

@@ -157,10 +157,7 @@ export function useMobileNativeChatOfflineQueue(args: {
     async (text, intent) => {
       // Behind anything already queued, paused or not, so messages reach the agent in the order sent.
       const waiting = readMobileNativeChatOfflineSends(scope).length > 0
-      if (
-        !scope ||
-        !(offline || waiting || isDraining(scope) || autoResumingRef.current)
-      ) {
+      if (!scope || !(offline || waiting || isDraining(scope) || autoResumingRef.current)) {
         const accepted = await send(text, intent)
         if (accepted) {
           recordTerminalInputHistory(text, 'chat')

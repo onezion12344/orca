@@ -39,9 +39,9 @@ import {
 } from '../model-catalog/structured-agent-model-catalog-discovery'
 import {
   composeStructuredLaunch,
-  composeStructuredLaunchRead
+  composeStructuredLaunchRead,
+  structuredAgentLaunchSources
 } from '../launch/structured-agent-launch-composition'
-import { structuredAgentLaunchSources } from '../launch/structured-agent-launch-composition'
 import {
   acpMetadata,
   STRUCTURED_AGENT_RUNTIME_CATALOG,

@@ -89,7 +89,9 @@ export async function recordStructuredAgentSessionShutdownCut(input: {
       identity: { provider: 'orca', clientMessageId },
       body: orcaStopRowBody(
         input.failureTextContext,
-        agentSessionOrcaStopCauseForRuntimeEnd(input.trigger, isHostStopSignal())
+        input.trigger === 'move'
+          ? input.trigger
+          : agentSessionOrcaStopCauseForRuntimeEnd(input.trigger, isHostStopSignal())
       ),
       fence: input.rowFence,
       turnItemId
