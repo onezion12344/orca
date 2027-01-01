@@ -219,11 +219,6 @@ const FAILURE_SENTENCES = {
       ...(detail?.audience === 'person' ? [quotedProviderDetail(detail.text)] : []),
       ...startRetry(say, context)
     ]),
-    joinSentences([
-      say('launchPreparationFailed', agent(say, context)),
-      ...(fact.detail?.audience === 'person' ? [quotedProviderDetail(fact.detail.text)] : []),
-      ...startRetry(say, context)
-    ]),
   managedAccountUnsupported: (context, _fact, _surface, say) =>
     joinSentences([
       say('managedAccountUnsupported'),
