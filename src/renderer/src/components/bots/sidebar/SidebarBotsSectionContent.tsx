@@ -106,7 +106,7 @@ export function SidebarBotsSectionContent({
   const listRef = useRef<HTMLDivElement>(null)
   const creation = useSidebarBotCreation({ order, listRef, setNewMenuOpen })
   const hasEntries = savedEntries.length > 0
-  const botListLayout = useAppStore((s) => s.botListLayout)
+  const botListLayout = useAppStoreKey('botListLayout')
   // Hidden bots stay out of the drawn list (and its preview) until Show hidden bots reveals them.
   const listedSavedEntries = useMemo(
     () => listedBotListEntries(savedEntries, botListLayout),

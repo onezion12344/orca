@@ -53,7 +53,6 @@ import { useBotGroupDelete } from '../../groups/use-bot-group-delete'
 import { useDeleteBot } from '../../core/use-delete-bot'
 import { appStoreActions } from '@/store/actions'
 import { BotRowWindowMenuItems } from './BotRowWindowMenuItems'
-import { useAppStore } from '@/store'
 import { createNonSecureContextUuid } from '#shared/identifiers/non-secure-context-uuid'
 import {
   addBotListGroup,
@@ -131,8 +130,8 @@ export function BotRowMenuItems({
   onShare?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const layout = useAppStore((s) => s.botListLayout)
-  const setLayout = useAppStore((s) => s.setBotListLayout)
+  const layout = useAppStoreKey('botListLayout')
+  const setLayout = appStoreActions.setBotListLayout
   const botKey = botSidebarEntryKey(bot)
   const group = botListGroupOf(layout, botKey)
   const hidden = isBotListBotHidden(layout, botKey)

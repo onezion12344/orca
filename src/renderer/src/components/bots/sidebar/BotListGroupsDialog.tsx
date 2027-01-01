@@ -11,7 +11,8 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { useTranslate } from '@/i18n/use-translate'
-import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { appStoreActions } from '@/store/actions'
 import { createNonSecureContextUuid } from '#shared/identifiers/non-secure-context-uuid'
 import {
   addBotListGroup,
@@ -28,8 +29,8 @@ export function BotListGroupsDialog({
   onOpenChange: (open: boolean) => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const layout = useAppStore((s) => s.botListLayout)
-  const setLayout = useAppStore((s) => s.setBotListLayout)
+  const layout = useAppStoreKey('botListLayout')
+  const setLayout = appStoreActions.setBotListLayout
   const [newName, setNewName] = useState('')
   const add = (): void => {
     if (!newName.trim()) {

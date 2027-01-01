@@ -1,6 +1,7 @@
 import React from 'react'
 import { ChevronRight, EyeOff } from 'lucide-react'
 import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import {
@@ -22,10 +23,8 @@ export function BotListGroupRow({
 }): React.JSX.Element {
   // The saved layout is the source of truth, so a click updates the chevron even if the parent
   // has not drawn this heading again yet.
-  const collapsed = useAppStore(
-    (s) =>
-      s.botListLayout.groups.find((saved) => saved.id === group.id)?.collapsed ?? group.collapsed
-  )
+  const layout = useAppStoreKey('botListLayout')
+  const collapsed = layout.groups.find((saved) => saved.id === group.id)?.collapsed ?? group.collapsed
   const toggle = (): void => {
     const state = useAppStore.getState()
     state.setBotListLayout(setBotListGroupCollapsed(state.botListLayout, group.id, !collapsed))

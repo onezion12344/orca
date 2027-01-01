@@ -37,7 +37,6 @@ import {
 } from '#shared/bots/sidebar/bot-sidebar-host-filter'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
-import { useAppStore } from '@/store'
 import {
   isSharedBotHost,
   useSharedBotHosts,
@@ -104,8 +103,8 @@ export function BotSidebarOptionsMenu({
   )
   const view = useAppStoreKey('botSidebarView')
   const setView = appStoreActions.setBotSidebarView
-  const listLayout = useAppStore((s) => s.botListLayout)
-  const setListLayout = useAppStore((s) => s.setBotListLayout)
+  const listLayout = useAppStoreKey('botListLayout')
+  const setListLayout = appStoreActions.setBotListLayout
   const [groupsOpen, setGroupsOpen] = useState(false)
   const hostFiltered = useAppStoreKey(
     'botsVisibleHostIds',
