@@ -3,44 +3,55 @@
 import { cn } from '@/lib/class-names'
 import { callBotRpc } from '@/lib/bot-hosts'
 import { useEffect, useState } from 'react'
-import { Send } from 'lucide-react'
-import { useTranslation } from 'react-i18next'
+import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
 import { translate } from '@/i18n/i18n'
 import { openBotHomeTab, useBots } from '@/lib/bot-catalog'
-import { openBotSession } from '../bots/bot-session-open'
+import { openBotSession } from '../bots/chats/bot-session-open'
 import { useWorktreeActivityStatus } from '@/components/sidebar/workspace-card/activity/use-worktree-activity-status'
-import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
-import type { Bot } from '../../../../shared/bot-types'
+import { folderWorkspaceKey } from '#shared/workspace/identity/workspace-scope'
+import type { Bot } from '#shared/bot-types'
 import {
   botRequestCardRereads,
   type BotRequestCard,
   type BotRequestCardReading
-} from '../../../../shared/bots/bot-request-card'
+} from '#shared/bots/requests/bot-request-card'
+import { BoundedMap } from '#shared/collections/bounded-map'
 import { foldBotRequestMail } from './bot-request-folded-mail'
+import { botRequestAnswerDetails } from './bot-request-answer-details'
 import {
   BOT_REQUEST_CARD_COPY,
   botRequestCardView,
   type BotRequestCardSay
-} from '../../../../shared/bots/bot-request-card-view'
-import type { BotCardCopyValues } from '../../../../shared/native-chat/bot-cards/bot-card-copy'
+} from '#shared/bots/requests/bot-request-card-view'
+import type { BotCardCopyValues } from '#shared/native-chat/bot-cards/bot-card-copy'
 import { NativeChatEventRow } from './messages/events/NativeChatEventRow'
 import { NativeChatClientAskRequestCard } from './NativeChatClientAskRequestCard'
+import { NATIVE_CHAT_INLINE_NAME } from './messages/events/native-chat-inline-chip'
 import {
-  NATIVE_CHAT_INLINE_NAME,
-  NATIVE_CHAT_ROW_SHARE
-} from './messages/events/native-chat-inline-chip'
+  NativeChatRequestSubject,
+  REQUEST_ICON,
+  sentRequestCopy
+} from './messages/events/NativeChatSentSessionRequest'
 
 const COPY = BOT_REQUEST_CARD_COPY
 const PIECES: Record<keyof typeof COPY, (values?: BotCardCopyValues) => string> = {
   notSentTo: () => translate('components.native-chat.botRequest.notSentTo', COPY.notSentTo),
-  asked: () => translate('components.native-chat.botRequest.asked', COPY.asked),
-  handedTo: () => translate('components.native-chat.botRequest.handedTo', COPY.handedTo),
+  ...sentRequestCopy,
   paused: (values) => translate('components.native-chat.botRequest.paused', COPY.paused, values),
   botsOff: () => translate('components.native-chat.botRequest.botsOff', COPY.botsOff),
   couldNotTake: (values) =>
     translate('components.native-chat.botRequest.couldNotTake', COPY.couldNotTake, values)
 }
 const say: BotRequestCardSay = (id, values) => PIECES[id](values)
+
+const NOT_READ: BotRequestCardReading = { outcome: null, answer: null, mailIds: [] }
+
+/** Last readings by host and message, so a card scrolled back into view starts as it was left. */
+const lastReadings = new BoundedMap<string, BotRequestCardReading>({
+  maxEntries: 256,
+  maxBytes: 4_000_000,
+  sizeOf: (reading) => (reading.answer?.length ?? 0) * 2
+})
 
 /** Nothing to read for a request Orca refused to send. */
 function useOutcome(
@@ -49,25 +60,25 @@ function useOutcome(
   status: string,
   sentAt: number | null
 ): BotRequestCardReading {
-  const [reading, setReading] = useState<BotRequestCardReading>({
-    outcome: null,
-    answer: null,
-    mailIds: []
-  })
   const { hostId } = bot
+  const readingKey = `${hostId}:${messageId}`
+  const [kept] = useState(() => lastReadings.peek(readingKey) ?? NOT_READ)
+  const [reading, setReading] = useState<BotRequestCardReading | null>(null)
   // An answer or a dropped request lands as that bot's chat changes, so each change rereads it.
-  const settled = reading.outcome !== null
+  // Only this mount's own reading settles it: a kept one may be missing a later reply.
+  const settled = reading !== null && reading.outcome !== null
   useEffect(() => {
     if (!messageId || !botRequestCardRereads(settled, sentAt, Date.now())) {
       return
     }
     let live = true
-    void callBotRpc<BotRequestCardReading>({ hostId }, 'bots.request.outcome', {
+    void callBotRpc({ hostId }, 'bots.request.outcome', {
       messageId
     })
       .then((result) => {
         foldBotRequestMail(result.mailIds ?? [])
         if (live) {
+          lastReadings.set(readingKey, result)
           setReading(result)
         }
       })
@@ -75,11 +86,9 @@ function useOutcome(
     return () => {
       live = false
     }
-  }, [hostId, messageId, settled, sentAt, status, bot.paused, bot.chatSessionId])
-  return reading
+  }, [hostId, messageId, readingKey, settled, sentAt, status, bot.paused, bot.chatSessionId])
+  return reading ?? kept
 }
-
-const REQUEST_ICON = <Send aria-hidden className="size-3.5" />
 
 export function NativeChatBotRequestCard({
   card,
@@ -94,7 +103,7 @@ export function NativeChatBotRequestCard({
   /** The host's line, for a bot this window doesn't list. */
   fallback: string
 }): React.JSX.Element {
-  useTranslation()
+  useUiLanguageRevision()
   const bot = useBots().find((entry) => entry.id === card.toBotId)
   // Asked of an agent on a computer paired to this chat's host: read from that host, not a bot's.
   if (card.client) {
@@ -140,6 +149,9 @@ function KnownBotRequestCard({
     chatId && chatId !== bot.chatSessionId ? openBotSession(bot, chatId) : void openBotHomeTab(bot)
   const view = botRequestCardView(card, reading, status, say)
   const subject = view.sent ? card.subject : ''
+  // Bot chats fold reply mail into this card; project chats already show the reply separately.
+  const showAnswer = view.answer !== null && (reading.mailIds?.length ?? 0) > 0
+  const answer = view.sent && view.answer ? botRequestAnswerDetails(view.answer, cardId) : null
   return (
     <NativeChatEventRow
       icon={REQUEST_ICON}
@@ -147,11 +159,11 @@ function KnownBotRequestCard({
       label={[`${view.heading} ${bot.name}`, subject].filter(Boolean).join(' · ')}
       timestamp={timestamp}
       disclosureKey={cardId ? `bot-request:${cardId}` : undefined}
+      defaultOpen={showAnswer}
+      detailsPreview={answer?.detailsPreview}
       details={
         view.sent ? (
-          view.answer ? (
-            <p className="whitespace-pre-wrap">{view.answer}</p>
-          ) : null
+          (answer?.details ?? null)
         ) : (
           <>
             <p>{view.line}</p>
@@ -178,11 +190,7 @@ function KnownBotRequestCard({
           {bot.name}
         </span>
       )}
-      {subject ? (
-        <span className={NATIVE_CHAT_ROW_SHARE} title={subject}>
-          · {subject}
-        </span>
-      ) : null}
+      <NativeChatRequestSubject subject={subject} />
     </NativeChatEventRow>
   )
 }

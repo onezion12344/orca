@@ -10,9 +10,16 @@ export const CLI_MAIN_ENTRY_NAMES = [
   'claude-accounts/runtime-auth/keychain',
   // The CLI checks a relocated runtime socket dir before it sends the auth token.
   'daemon/endpoint/publication/daemon-socket-endpoint-path',
+  // Plugin checks on a Bun server run on the Node server beside it.
+  'daemon/executable-host/linux/orcad-node-partner-daemon',
   'skills/bundled-skill-install/bundled-skill-local-host',
   'skills/bundled-skill-install/bundled-skill-installation',
+  'filesystem/home-path-expansion',
   'filesystem/macos-tree-clone',
+  // `orca open` checks which process holds the profile lock.
+  'orcad/instance-lock/orcad-instance-lock',
+  'orcad/instance-lock/orcad-instance-lock-record',
+  'orcad/instance-lock/orcad-process-start-time',
   'orcad/instance-lock/orcad-stale-lock-reclaim',
   'orcad/profile-state/orcad-host-identity-reset',
   'managed-server/orcad-serve-update-runtime',
@@ -37,7 +44,7 @@ export const CLI_MAIN_ENTRY_NAMES = [
   // The CLI's own app environment, so main-process hook removers can resolve profile paths.
   'backend/node-service-environment',
   // `orca bot item` parses and prints thread keys in the CLI process.
-  'bots/bot-items-thread-key',
+  'bots/items/bot-items-thread-key',
   // `orca bot gate report` reads the gate's shadow log in the CLI process.
   'connector-cloud/connector-inbound-gate-log',
   // `orca mcp connect` gets the MCP SDK (a devDependency) bundled in; the packaged CLI can't resolve it.

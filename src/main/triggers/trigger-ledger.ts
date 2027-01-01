@@ -19,6 +19,7 @@ import {
   type TriggerJournalEntry
 } from './trigger-ledger-journal'
 import { cloneActor, clonePayload, deepFreeze } from './trigger-ledger-immutability'
+import { isFileMissing } from '../../shared/errors/errno-code'
 
 export type TriggerIngestResult = { trigger: Trigger; duplicate: boolean }
 
@@ -43,10 +44,6 @@ const MAX_LIST_LIMIT = 1000
 
 function eventKey(source: string, sourceEventId: string): string {
   return `${source}\u0000${sourceEventId}`
-}
-
-function isMissingFile(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
 export class TriggerLedger {
@@ -75,7 +72,7 @@ export class TriggerLedger {
     try {
       contents = await readFile(this.path, 'utf8')
     } catch (error) {
-      if (!isMissingFile(error)) {
+      if (!isFileMissing(error)) {
         console.warn('[triggers] the ledger was unreadable; starting empty', error)
       }
       return

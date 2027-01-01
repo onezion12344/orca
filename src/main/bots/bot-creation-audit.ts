@@ -4,6 +4,7 @@ import { appendFile, mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import type { BotCreatePolicy } from '../../shared/bots/bot-create-policy'
+import { isFileMissing } from '../../shared/errors/errno-code'
 
 export type BotCreationAuditEntry = {
   ts: number
@@ -48,8 +49,8 @@ export class BotCreationAuditLog {
       const lineBytes = Buffer.byteLength(line, 'utf8')
       if (this.fileBytes > 0 && this.fileBytes + lineBytes > this.maxBytes) {
         await rm(this.rotatedFilePath, { force: true })
-        await rename(this.filePath, this.rotatedFilePath).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== 'ENOENT') {
+        await rename(this.filePath, this.rotatedFilePath).catch((error: unknown) => {
+          if (!isFileMissing(error)) {
             throw error
           }
         })

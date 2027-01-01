@@ -15,6 +15,8 @@ export type AgentAttentionRequest = {
   coordinatorOnlyNews?: boolean | (() => boolean)
   /** An agent started by a bot finished, asked a question or rang a bell: its bot handles it. */
   botSpawnedNews?: boolean | (() => boolean)
+  /** Delivered, but no tab can read it, so it leaves no unread (a bot's tabless thread or run). */
+  chatListOnlyNews?: boolean | (() => boolean)
 }
 
 export type AgentAttentionUnreadWrite = {
@@ -31,7 +33,7 @@ export type AgentAttentionDeliveryRequest = {
   workspaceIsActive: boolean
 }
 
-export type AgentAttentionDecision =
+type AgentAttentionDecision =
   | {
       admitted: false
       cause:
@@ -48,10 +50,15 @@ export type AgentAttentionDecision =
       delivery: AgentAttentionDeliveryRequest
     }
 
-export type AgentAttentionSink = {
+type AgentAttentionSink = {
   /** The workspace-attention module's `markAgentAttentionUnread`. */
   unread: (write: AgentAttentionUnreadWrite) => void
   requestDelivery: (request: AgentAttentionDeliveryRequest) => void
+}
+
+/** A request fact, read only when the decision reaches it. */
+function holds(fact: boolean | (() => boolean) | undefined): boolean {
+  return typeof fact === 'function' ? fact() : fact === true
 }
 
 /** Reject superseded surfaces entirely. Viewed surfaces may deliver attention but receive no unread marker; adapter facts keep admission separate from visibility. */
@@ -64,16 +71,10 @@ export function resolveAgentAttention(
   if (surface.isWorkspaceMuted(workspaceId)) {
     return { admitted: false, cause: 'muted-workspace' }
   }
-  if (
-    typeof request.coordinatorOnlyNews === 'function'
-      ? request.coordinatorOnlyNews()
-      : request.coordinatorOnlyNews
-  ) {
+  if (holds(request.coordinatorOnlyNews)) {
     return { admitted: false, cause: 'coordinator-only-news' }
   }
-  if (
-    typeof request.botSpawnedNews === 'function' ? request.botSpawnedNews() : request.botSpawnedNews
-  ) {
+  if (holds(request.botSpawnedNews)) {
     return { admitted: false, cause: 'bot-spawned-news' }
   }
   const subjectKey = request.subject.surfaceKey ?? null
@@ -109,7 +110,10 @@ export function resolveAgentAttention(
       : surface.isSurfaceViewed({ workspaceId, surfaceKey: subjectKey })
   return {
     admitted: true,
-    unread: viewed ? null : { workspaceId, subjectKey, groupId, reason: request.reason },
+    unread:
+      viewed || holds(request.chatListOnlyNews)
+        ? null
+        : { workspaceId, subjectKey, groupId, reason: request.reason },
     delivery
   }
 }

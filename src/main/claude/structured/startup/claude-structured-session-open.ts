@@ -5,10 +5,12 @@ import type {
   StructuredAgentSessionProviderOpenInput,
   StructuredAgentSessionProviderOpenResult
 } from '../../../native-chat/agent-session-wire/startup/structured-agent-session-provider-open-contract'
-import { waitForPromiseWithSignal } from '../../../../shared/concurrency/abort-signal-reason'
+import { waitForPromiseWithSignal } from '#shared/concurrency/abort-signal-reason'
 import { readClaudeStructuredSessionSettings } from '../launch/claude-structured-session-acquisition-options'
 import { openClaudeSession, readClaudeStartupFacts } from './claude-structured-session-startup'
+import { seedRetiredClaudeDispatchWaiters } from '../dispatch/claude-structured-dispatch-waiters'
 import { catchUpClaudeTranscript } from '../../transcripts/claude-transcript-catch-up'
+import { adoptClaudeImportedResumePoint } from '../turns/claude-structured-resume-point'
 import { readyClaudePromptSuggestionPause } from '../claude-prompt-suggestion-pause'
 import { keptClaudeAgentRelay } from '../../relay/claude-kept-agent-connection'
 import { applyKeptClaudeModeOwed, noteKeptClaudeReattach } from '../../relay/claude-kept-permission'
@@ -59,7 +61,8 @@ async function openStartingClaudeSession(
   input: ClaudeOpenInput
 ): Promise<StructuredAgentSessionProviderOpenResult> {
   const { request, session, sessions, deps, emit } = input
-  const { proof, account, resumesTranscript, onLateRefusal, startup } = session.initialization
+  const { proof, account, launchSendsCustomAuthHeader, resumesTranscript, onLateRefusal, startup } =
+    session.initialization
   const opened = openClaudeSession({
     session,
     facts:
@@ -71,6 +74,7 @@ async function openStartingClaudeSession(
         providerSessionId: session.providerSessionId,
         resumesTranscript,
         account,
+        launchSendsCustomAuthHeader,
         requestTimeoutMs: deps.requestTimeoutMs,
         emit: (event) => emit(session, event)
       }),
@@ -86,7 +90,9 @@ async function openStartingClaudeSession(
         sessionId: request.sessionId,
         fence: session.fence,
         acquisitionGeneration: session.acquisitionGeneration
-      })
+      }),
+    ...(deps.backgroundCompaction ? { backgroundCompaction: deps.backgroundCompaction } : {}),
+    ...(deps.logger ? { logger: deps.logger } : {})
   })
   // A failure Claude reports while initialize or catch-up is pending fails this open at once.
   const result = await waitForPromiseWithSignal(
@@ -107,6 +113,15 @@ async function openStartingClaudeSession(
   const history = session.initialization.history
   const leafUuid = history.leafUuid
   const events = session.events
+  await events?.snapshotCurrent?.()
+  current()
+  const snapshot = events?.journalSnapshot?.()
+  seedRetiredClaudeDispatchWaiters(
+    session,
+    request.sessionId,
+    snapshot?.unansweredSends,
+    snapshot?.unansweredSendsTruncated
+  )
   const origin = usableJournalHistoryOrigin(
     (await events?.journalHistory?.()?.reads.historyOrigin()) ?? null
   )
@@ -124,6 +139,7 @@ async function openStartingClaudeSession(
       turn: keptTurn?.kind === 'turn' ? keptTurn.turn : null,
       tools: keptClaudeToolCalls(items),
       backgroundTasks,
+      ...(kept.workCarried ? { openTaskIds: new Set(kept.taskIds) } : {}),
       subagentLaunches
     })
     if (keptTurn?.kind === 'command') {
@@ -133,7 +149,17 @@ async function openStartingClaudeSession(
     const taskIds = kept.workCarried
       ? kept.taskIds
       : [...new Set([...kept.taskIds, ...backgroundTasks.map((row) => row.block.taskId)])]
-    restateKeptClaudeBackgroundTasks(session, taskIds, keptTurn !== null, subagentLaunches)
+    const ended = new Set(kept.endedTaskIds)
+    const endedCommands = backgroundTasks.flatMap(({ block }) =>
+      block.kind === 'command' && ended.has(block.taskId) ? [block.taskId] : []
+    )
+    restateKeptClaudeBackgroundTasks(
+      session,
+      taskIds,
+      keptTurn !== null,
+      subagentLaunches,
+      new Set(endedCommands)
+    )
     // Claude's own last word on its mode (Plan included) outranks what its launch reported.
     if (kept.confirmedMode !== undefined) {
       session.reportedOptions.reportedPermissionMode = kept.confirmedMode
@@ -154,6 +180,7 @@ async function openStartingClaudeSession(
   // With no turn end saved (the first turn never finished here), what came after its prompt.
   const fromFirstPrompt = !leafUuid && origin?.kind !== 'native_copy'
   if (!kept && resumesTranscript && events) {
+    let windowLeaf: string | undefined
     const catchUp = withStructuredHistoryInvocation(
       session,
       request.signal,
@@ -168,6 +195,11 @@ async function openStartingClaudeSession(
             claudeConfigDir: session.initialization.claudeConfigDir,
             cwd: session.initialization.cwd,
             sink: events,
+            skipEmptyCommit: true,
+            newestWindow: (leaf) => {
+              windowLeaf = leaf
+            },
+            externalAuth: () => session.usesExternalAuth === true,
             signal,
             assertCurrent: () => {
               current()
@@ -192,6 +224,10 @@ async function openStartingClaudeSession(
     // A first turn's import is display only: the resume point stays the chat's start.
     history.covered = fromFirstPrompt ? history.covered : caughtUp
     current()
+    // Rows a window skipped are never read again, so the next open starts after the window.
+    if (caughtUp && windowLeaf && !fromFirstPrompt) {
+      adoptClaudeImportedResumePoint(session, windowLeaf)
+    }
   }
   startup.open()
   // A pick saved since this agent's launch reaches it at ready; until then nothing but Full access
@@ -201,5 +237,11 @@ async function openStartingClaudeSession(
     claudePermissionPickedWhileStarting(session, false)
   }
   kept?.releaseOutput()
-  return { ...result, link: session.link, newConversation: !resumesTranscript }
+  // After a resume Claude may switch from the recorded prompt to this launch's on compaction.
+  return {
+    ...result,
+    link: session.link,
+    newConversation: !resumesTranscript,
+    ...(!kept ? { promptAfterCompaction: 'opening-or-launch' as const } : {})
+  }
 }
