@@ -1,4 +1,3 @@
-/* oxlint-disable max-lines -- fork's auto-continue prop adds two lines to this upstream view (over the 500-line cap). */
 import { isBotGroupMemberSession } from '#shared/bots/groups/bot-group'
 import { useMobileBotUpdateList } from './transcript/projection/use-mobile-bot-update-list'
 import { MobileBotFirstScreen, useMobileBotFirstScreen } from './MobileBotFirstScreen'
@@ -507,9 +506,7 @@ export function MobileNativeChatView({
             <>
               {body}
               <MobileNativeChatDockMotion
-                scope={sendSurfaceId}
-                dock={dockKey}
-                markRows={tail.markRows}
+                {...{ scope: sendSurfaceId, dock: dockKey, markRows: tail.markRows }}
               />
               <MobileNativeChatLowerRegion
                 scopeKey={sendSurfaceId}

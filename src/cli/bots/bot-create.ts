@@ -2,7 +2,7 @@
 // they press Create bot. `--under <parent>` creates one directly in a bot's own subtree, when the owner
 // turned that policy on. Creating a global bot is the owner's, in Orca.
 import { readInjectedAgentSessionId } from '#shared/agent-session/lifecycle/launch/agent-session-caller-env'
-import { BOT_AGENTS, isBotAgent, type Bot, type BotAgent } from '#shared/bot-types'
+import { BOT_AGENTS, isBotAgent, type BotAgent } from '#shared/bot-types'
 import {
   BOTS_CREATE_OFFER_AGENT_RUNTIME_CAPABILITY,
   BOTS_CREATE_OFFER_DESTINATION_RUNTIME_CAPABILITY,
@@ -180,7 +180,7 @@ async function createUnder({ flags, client, json }: Parameters<CommandHandler>[0
   const under = getRequiredStringFlag(flags, 'under')
   const agent = agentFlag(getOptionalStringFlag(flags, 'agent'))
   const purpose = getOptionalStringFlag(flags, 'purpose')
-  const response = await client.call<{ bot: Bot }>('bots.create', {
+  const response = await client.call('bots.create', {
     callerSessionId,
     under,
     name: getRequiredStringFlag(flags, 'name'),

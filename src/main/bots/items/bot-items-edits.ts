@@ -8,7 +8,6 @@ import { botItemStillAsks } from './bot-item-still-asks'
 import {
   assertBotItemAddable,
   assertBotItemCloseForceArgs,
-  assertBotItemOwner,
   assertBotItemText,
   assertCheckedLinksUnchanged,
   botItemCommentData,
@@ -22,7 +21,6 @@ import {
   type BotItemSetInput,
   type BotItemWriteOutcome
 } from './bot-items-input'
-import { parseThreadKey, threadKeyOf } from './bot-items-thread-key'
 import type { BotItemRecord } from './bot-items-schema'
 import type { BotItemsTables } from './bot-items-tables'
 import type { BotItemSteps } from './bot-item-steps'
@@ -42,13 +40,7 @@ export class BotItemsEdits {
     private readonly db: SyncDatabase,
     private readonly tables: Pick<
       BotItemsTables,
-      | 'byThreadKey'
-      | 'events'
-      | 'eventsBefore'
-      | 'links'
-      | 'requireItem'
-      | 'requireOwnerWrite'
-      | 'waitText'
+      'events' | 'eventsBefore' | 'links' | 'requireItem' | 'requireOwnerWrite' | 'waitText'
     >,
     private readonly transactions: Pick<
       BotItemTransactions,
@@ -61,57 +53,6 @@ export class BotItemsEdits {
     const links = uniqueBotItemLinks(input.links)
     assertBotItemAddable({ ...input, links })
     return this.transactions.run(() => this.insertItem({ ...input, links }, actor, now))
-  }
-
-  /** Points the item at an external thread, or clears it. One open item owns a thread. */
-  setThreadKey(
-    uid: string,
-    threadKey: string | null,
-    actor: BotItemBotActor,
-    now = Date.now()
-  ): BotItemWriteOutcome {
-    return this.transactions.run(() => {
-      const item = this.tables.requireItem(uid)
-      // One spelling, checked here too: any caller (RPC, CLI, a test) stores what the direct pass
-      // will look up, never a value it can never match.
-      const parsed = threadKey === null ? null : parseThreadKey(threadKey)
-      if (threadKey !== null && !parsed) {
-        throw new BotItemError(
-          'invalid_argument',
-          'A thread key is source:externalId, where source is slack, discord, linear or github.'
-        )
-      }
-      const key = parsed ? threadKeyOf(parsed.source, parsed.externalId) : null
-      // Clearing only frees the thread, so a closed item's own bot may still do it; setting a key
-      // needs an open item.
-      if (key === null) {
-        assertBotItemOwner(item, actor)
-      } else {
-        this.tables.requireOwnerWrite(item, actor)
-      }
-      if (item.threadKey === key) {
-        return { uid, eventId: null, unchanged: true }
-      }
-      if (key !== null) {
-        const held = this.tables.byThreadKey(key)
-        if (held && held.uid !== uid) {
-          throw new BotItemError(
-            'invalid_argument',
-            `Thread ${key} already routes to item ${held.number}. Clear it there first.`
-          )
-        }
-      }
-      const eventId = this.transactions.appendEvent(
-        uid,
-        'edited',
-        actor,
-        { fields: { threadKey: { from: item.threadKey, to: key } } },
-        false,
-        now
-      )
-      this.db.prepare('UPDATE items SET thread_key = ? WHERE uid = ?').run(key, uid)
-      return { uid, eventId }
-    })
   }
 
   private insertItem(

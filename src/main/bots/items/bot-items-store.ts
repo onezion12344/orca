@@ -202,7 +202,7 @@ export class BotItemsStore {
   // A bot's writes
   add: BotItemsEdits['add'] = (...args) => this.edits.add(...args)
   set: BotItemsEdits['set'] = (...args) => this.edits.set(...args)
-  setThreadKey: BotItemsEdits['setThreadKey'] = (...args) => this.edits.setThreadKey(...args)
+  setThreadKey: BotItemsWrites['setThreadKey'] = (...args) => this.writes.setThreadKey(...args)
   comment: BotItemsWrites['comment'] = (...args) => this.writes.comment(...args)
   close: BotItemsWrites['close'] = (...args) => this.writes.close(...args)
   link: BotItemsWrites['link'] = (...args) => this.writes.link(...args)

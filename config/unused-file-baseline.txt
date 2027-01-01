@@ -47,6 +47,8 @@
 1 src/main/browser/cdp/snapshots/snapshot-cursor-interactive-elements.ts # left over after #63993; PR #27269 still uses this group
 1 src/main/browser/cdp/snapshots/snapshot-engine.ts # left over after #63993; PR #27269 still uses this group
 1 src/main/browser/identity/wire-probes/browser-session-ua-cdp-collector.ts # only the user agent probes use it
+1 src/main/connector-cloud/connector-thread-direct-pass-replay.ts # replay harness for fork PR #10 direct-pass measurements; only tests and its fixture use it
+1 src/main/connector-cloud/connector-transcript-turn-usage.ts # transcript usage measurement for the fork PR #10 direct-pass replay tests
 1 src/main/daemon/provider-relay/relay-delivery-window.ts # flow control for the provider relay, not wired yet
 1 src/main/native-chat/agent-session-journal/outcomes/journal-state-schema.ts # compile check: every reducer key has a stored form
 1 src/main/plugins/catalog/plugin-private-marketplace-ssh-shim.cjs # stand-in SSH server for a plugin test

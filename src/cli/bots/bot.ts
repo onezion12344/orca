@@ -37,7 +37,7 @@ function explainRenameRefusal(error: unknown): unknown {
   if (error.code === 'bot_not_found' || error.message === 'bot_not_found') {
     return new RuntimeClientError('invalid_argument', 'That bot no longer exists on this host.')
   }
-  if (error.code === 'method_not_found') {
+  if (isMethodMissing(error, HOSTS_BEFORE.v1_4_321)) {
     return new RuntimeClientError(
       'incompatible_runtime',
       'This Orca host cannot rename bots from the CLI. Update Orca on that host.'

@@ -191,15 +191,26 @@ export class StructuredAgentSessionPostTurnStallWatch {
     if (this.disposed) {
       return
     }
-    const verdict = await this.deps.serialize(sessionId, () => this.readVerdict(sessionId))
-    if (!verdict || !this.ledger.shouldRecover(sessionId, verdict.key)) {
-      return
+    try {
+      const verdict = await this.deps.serialize(sessionId, () => this.readVerdict(sessionId))
+      if (!verdict || !this.ledger.shouldRecover(sessionId, verdict.key)) {
+        return
+      }
+      // A provider that still declares work is not stalled; ask outside serialization so Stop stays free.
+      if (await this.providerBusy(sessionId)) {
+        return
+      }
+      await this.deps.serialize(sessionId, () => this.recover(sessionId, verdict))
+    } catch (error) {
+      // A closed journal or a test teardown racing the timer is not a delivery failure; retry next commit.
+      if (!this.disposed) {
+        this.deps.logger.warn('inspecting a possible post-turn stall failed', {
+          scope: 'post-turn-stall',
+          sessionId,
+          error
+        })
+      }
     }
-    // A provider that still declares work is not stalled; ask outside serialization so Stop stays free.
-    if (await this.providerBusy(sessionId)) {
-      return
-    }
-    await this.deps.serialize(sessionId, () => this.recover(sessionId, verdict))
   }
 
   private async providerBusy(sessionId: string): Promise<boolean> {

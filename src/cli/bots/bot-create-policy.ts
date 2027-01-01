@@ -10,8 +10,6 @@ import type { CommandHandler } from '../dispatch/dispatch'
 import { printResult } from '../output/command-result-output'
 import { RuntimeClientError } from '../runtime/connection/types'
 
-type SettingsReply = { settings: { botCreatePolicy?: BotCreatePolicy } }
-
 function policyFlag(value: string | undefined): BotCreatePolicy | undefined {
   if (value === undefined) {
     return undefined
@@ -30,7 +28,7 @@ export const BOT_CREATE_POLICY_HANDLERS: Record<string, CommandHandler> = {
   'bot create-policy': async ({ flags, client, json }) => {
     const policy = policyFlag(getOptionalStringFlag(flags, 'policy'))
     if (policy === undefined) {
-      const response = await client.call<SettingsReply>('settings.get')
+      const response = await client.call('settings.get')
       printResult(
         response,
         json,
@@ -45,7 +43,7 @@ export const BOT_CREATE_POLICY_HANDLERS: Record<string, CommandHandler> = {
         'Only your owner sets this, outside a bot’s chat.'
       )
     }
-    const response = await client.call<SettingsReply>('settings.update', {
+    const response = await client.call('settings.update', {
       botCreatePolicy: policy
     })
     printResult(
