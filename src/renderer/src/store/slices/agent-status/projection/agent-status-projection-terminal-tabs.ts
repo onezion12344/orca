@@ -1,5 +1,5 @@
 import type { AppState } from '../../../types'
-import type { TerminalTab } from '../../../../../../shared/workspace-layout/terminal-tab-types'
+import type { TerminalTab } from '#shared/workspace-layout/terminal-tab-types'
 import { readTabMapChanges } from '../../../record-transitions/keyed-record-change-reads'
 import { collectOwnKeys, resolveRepeatedTabOwners } from './agent-status-projection-key-diff'
 
@@ -24,6 +24,7 @@ export function stageTerminalTabTopology(
       ? diff.workspaceIds
       : collectOwnKeys(previousTabsByWorktree, tabsByWorktree)
   let skippedUnchanged = false
+
   for (const owner of owners) {
     const prevOwnerTabs = previousTabsByWorktree?.[owner]
     const nextOwnerTabs = tabsByWorktree[owner]
@@ -61,6 +62,7 @@ export function stageTerminalTabTopology(
       }
     }
   }
+
   if (skippedUnchanged && diff?.kind !== 'addressed' && nextTabs.size > 0) {
     resolveRepeatedTabOwners(tabsByWorktree, nextTabs, nextTabOwners)
   }

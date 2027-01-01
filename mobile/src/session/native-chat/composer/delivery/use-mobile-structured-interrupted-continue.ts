@@ -2,20 +2,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   AgentJournalRenderItem,
   AgentJournalSubmission
-} from '../../../../../../src/shared/agent-session/journal/agent-session-journal-types'
-import { latestNativeChatOrcaStopCut } from '../../../../../../src/shared/native-chat/transcript/continuation/native-chat-orca-stop-cut'
+} from '#shared/agent-session/journal/agent-session-journal-types'
+import type { AgentSessionLatestTurn } from '#shared/agent-session/agent-session-wire'
+import { latestNativeChatOrcaStopCut } from '#shared/native-chat/transcript/continuation/native-chat-orca-stop-cut'
 import {
   failNativeChatInterruptedContinue,
   nativeChatInterruptedContinueState,
   NO_NATIVE_CHAT_INTERRUPTED_CONTINUE_ATTEMPT,
   nativeChatInterruptedContinueAccepted,
   type NativeChatInterruptedContinueAttempt
-} from '../../../../../../src/shared/native-chat/transcript/continuation/native-chat-interrupted-continue'
-import { nativeChatOrcaStopAutoContinue } from '../../../../../../src/shared/native-chat/transcript/continuation/native-chat-orca-stop-auto-continue'
+} from '#shared/native-chat/transcript/continuation/native-chat-interrupted-continue'
+import { nativeChatOrcaStopAutoContinue } from '#shared/native-chat/transcript/continuation/native-chat-orca-stop-auto-continue'
 import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
 import { callAgentSession } from '../../agent-session/mobile-structured-agent-session-rpc'
 import { useRouteRelaysCapability } from '../../../../worktree/execution-hosts/workspace-server-context'
-import { AGENT_SESSION_PHONE_CONTINUE_INTERRUPTED_RUNTIME_CAPABILITY } from '../../../../../../src/shared/agent-session/lifecycle/stopping/agent-session-continue-interrupted-capability'
+import { AGENT_SESSION_PHONE_CONTINUE_INTERRUPTED_RUNTIME_CAPABILITY } from '#shared/agent-session/lifecycle/stopping/agent-session-continue-interrupted-capability'
 import type { StructuredAgentSessionHostSupport } from '../../agent-session/mobile-structured-agent-session-host-support'
 
 export type MobileStructuredInterruptedContinue = {
@@ -40,11 +41,12 @@ export function useMobileStructuredInterruptedContinue(
     connected: boolean
     items: readonly AgentJournalRenderItem[]
     submissions: readonly AgentJournalSubmission[]
+    latestTurn?: AgentSessionLatestTurn | null
   },
   /** Also true while the host may take no turn: Continue starts one. */
   isWorking: boolean
 ): MobileStructuredInterruptedContinue {
-  const { client, sessionId, sessionKey, items, submissions } = input
+  const { client, sessionId, sessionKey, items, submissions, latestTurn } = input
   const [held, setHeld] = useState({
     sessionKey,
     attempt: NO_NATIVE_CHAT_INTERRUPTED_CONTINUE_ATTEMPT
@@ -55,7 +57,10 @@ export function useMobileStructuredInterruptedContinue(
   const relayed = useRouteRelaysCapability(
     AGENT_SESSION_PHONE_CONTINUE_INTERRUPTED_RUNTIME_CAPABILITY
   )
-  const cut = useMemo(() => latestNativeChatOrcaStopCut(items, submissions), [items, submissions])
+  const cut = useMemo(
+    () => latestNativeChatOrcaStopCut(items, submissions, undefined, latestTurn),
+    [items, submissions, latestTurn]
+  )
   const { continueAvailable, offeredTurnItemId, failed } = nativeChatInterruptedContinueState({
     capability: !input.hostSupport
       ? 'unknown'

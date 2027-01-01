@@ -3,10 +3,13 @@ import { elementScroll, useVirtualizer, type VirtualizerOptions } from '@tanstac
 import { VIRTUALIZED_LIST_OVERSCAN } from '@/components/ui/virtualized-list'
 import type { NativeChatToolRunScroll } from '../../viewport/scroll/native-chat-transcript-scroll-context'
 import type { NativeChatToolRunRow } from './native-chat-tool-run-rows'
+import { NATIVE_CHAT_RUN_MEMBER_ESTIMATE_PX } from '../../viewport/virtualization/native-chat-expanded-row-estimate'
+import {
+  measureExactRowElementHeight,
+  useBoundedVirtualizerRowMeasure
+} from '../../viewport/virtualization/use-native-chat-row-measure'
 
-/** A tool line's `min-h-6.5`; measured rows replace it. */
-const ROW_ESTIMATE_PX = 26
-const estimateRowSize = (): number => ROW_ESTIMATE_PX
+const estimateRowSize = (): number => NATIVE_CHAT_RUN_MEMBER_ESTIMATE_PX
 
 export type NativeChatToolRunDrawnRow = { index: number; start: number; end: number }
 
@@ -20,6 +23,7 @@ export function useNativeChatToolRunWindow({
   isVisible,
   drawsEveryRow,
   rangeExtractor,
+  initialRowIndexes,
   estimateSize = estimateRowSize,
   enabled = true,
   anchorsAboveView = false
@@ -43,6 +47,7 @@ export function useNativeChatToolRunWindow({
     count: number
   }) => number[]
   estimateSize?: (index: number) => number
+  initialRowIndexes?: readonly number[]
   enabled?: boolean
   /** A row above the scrolled view that changes height keeps the view still, whichever way the
    *  reader last scrolled. */
@@ -65,6 +70,7 @@ export function useNativeChatToolRunWindow({
       : { scrollToFn: elementScroll }),
     initialMeasurementsCache: initialMeasurementsCache ?? [],
     estimateSize,
+    measureElement: measureExactRowElementHeight,
     enabled,
     getItemKey,
     overscan: VIRTUALIZED_LIST_OVERSCAN,
@@ -124,11 +130,21 @@ export function useNativeChatToolRunWindow({
       lastDrawnRef.current = windowRows
     }
   })
-  const drawn: readonly NativeChatToolRunDrawnRow[] =
-    everyRow ?? windowRows ?? lastDrawnRef.current.filter((row) => row.index < rows.length)
+  let drawn = everyRow ?? windowRows
+  if (drawn === null) {
+    const kept = lastDrawnRef.current.filter((row) => row.index < rows.length)
+    drawn = kept.length
+      ? kept
+      : (initialRowIndexes ?? []).map((index) => ({
+          index,
+          start: measurements[index]?.start ?? index * estimateSize(index),
+          end: measurements[index]?.end ?? (index + 1) * estimateSize(index)
+        }))
+  }
+  const measureRow = useBoundedVirtualizerRowMeasure(virtualizer)
   return {
     virtualizer,
-    measureRow: virtualizer.measureElement,
+    measureRow,
     totalSize,
     drawn,
     drawsEveryRow: drawsAll

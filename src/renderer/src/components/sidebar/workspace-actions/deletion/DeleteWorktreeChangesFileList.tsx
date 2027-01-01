@@ -3,7 +3,7 @@ import { memo, type JSX } from 'react'
 import { translate } from '@/i18n/i18n'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
 import { STATUS_COLORS } from '../../../../lib/source-control/paths/git-path-decoration'
-import { STATUS_LABELS } from '../../../../../../shared/git/status/git-status-labels'
+import { STATUS_LABELS } from '#shared/git/status/git-status-labels'
 import { DeleteWorktreeRelativePath } from './delete-worktree-relative-path'
 import type { DeleteWorktreeDirtyChangePreview } from './delete-worktree-dirty-change-counts'
 
@@ -56,6 +56,14 @@ export function deleteWorktreeLossLine(
   }
   const only = changes ?? files
   return only ? t('worktree.delete.loss.one', '{{what}} will be lost', { what: only }) : null
+}
+
+/** Unsaved editor text is discarded even when the folder on disk is kept, so every summary says so. */
+export function deleteWorktreeUnsavedLossText(
+  unsavedFileCount: number,
+  t: Translate = translate
+): string | null {
+  return deleteWorktreeLossLine(undefined, unsavedFileCount, t)
 }
 
 /** Memoized so status, scan and focus updates of the line never rebuild a long list. */

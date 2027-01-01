@@ -1,4 +1,4 @@
-import { AlertCircle, Paperclip, ServerOff, Smartphone, X } from 'lucide-react'
+import { AlertCircle, EyeOff, MonitorUp, Paperclip, ServerOff, Smartphone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -59,7 +59,7 @@ function NoticeAction({
   ...action
 }: NonNullable<NativeChatComposerNotice['action']>): React.JSX.Element {
   return status ? (
-    <span className="flex shrink-0 items-center gap-1.5">
+    <span className="flex max-w-full flex-wrap items-center gap-1.5">
       {status}
       <NativeChatActionButton {...action} />
     </span>
@@ -98,9 +98,13 @@ function NoticeRow({ notice }: { notice: NativeChatComposerNotice }): React.JSX.
       ? ServerOff
       : notice.kind === 'device'
         ? Smartphone
-        : isError
-          ? AlertCircle
-          : Paperclip
+        : notice.kind === 'hidden-characters'
+          ? EyeOff
+          : isError
+            ? AlertCircle
+            : notice.kind === 'move'
+              ? MonitorUp
+              : Paperclip
   const dismissLabel = t('components.native-chat.notices.dismiss', 'Dismiss')
   return (
     <li data-notice-kind={notice.kind} className={cn(isError && 'bg-destructive/5')}>
@@ -114,17 +118,19 @@ function NoticeRow({ notice }: { notice: NativeChatComposerNotice }): React.JSX.
             isHostWarning && 'text-destructive'
           )}
         />
-        <p
-          className={cn(
-            'min-w-0 flex-1 select-text py-px leading-5 [overflow-wrap:anywhere]',
-            'text-muted-foreground',
-            isError && 'text-foreground',
-            isHostWarning && 'text-destructive'
-          )}
-        >
-          {notice.content ?? notice.text}
-        </p>
-        {notice.action ? <NoticeAction {...notice.action} /> : null}
+        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
+          <p
+            className={cn(
+              'min-w-0 flex-1 basis-56 select-text py-px leading-5 [overflow-wrap:anywhere]',
+              'text-muted-foreground',
+              isError && 'text-foreground',
+              isHostWarning && 'text-destructive'
+            )}
+          >
+            {notice.content ?? notice.text}
+          </p>
+          {notice.action ? <NoticeAction {...notice.action} /> : null}
+        </div>
         {notice.onDismiss ? (
           <Button
             type="button"

@@ -1,32 +1,32 @@
 // Compares partial partition reloads and incremental layout stream frames against full recomputes.
 
-import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
-import { getDecorativeTitleGateKey } from '../../../../shared/agent-status/title/agent-decorative-title-signature'
+import type { WorkspaceSessionPartitionId } from '#shared/workspace-session/teammate-homes-session-partition'
+import { getDecorativeTitleGateKey } from '#shared/agent-status/title/agent-decorative-title-signature'
 import {
   diffJsonValues,
   diffStringOrder,
   diffStringSets,
   MAX_LAYOUT_CACHE_ORACLE_WORKSPACES
-} from '../../../../shared/workspace-layout/layout-cache-oracle-diff'
+} from '#shared/workspace-layout/layout-cache-oracle-diff'
 import {
   loadWorkspaceLayoutWithoutReport,
   workspaceKeys
-} from '../../../../shared/workspace-layout/persistence/workspace-layout-load'
+} from '#shared/workspace-layout/persistence/workspace-layout-load'
 import type {
   LoadedWorkspaceLayoutRead,
   WorkspaceLayoutLoadContext
-} from '../../../../shared/workspace-layout/persistence/workspace-layout-load-types'
+} from '#shared/workspace-layout/persistence/workspace-layout-load-types'
 import {
   publishWorkspaceLayout,
   type PublishedWorkspaceLayout
-} from '../../../../shared/workspace-layout/published-layout/workspace-layout-published'
-import { applyWorkspaceLayoutRecordChange } from '../../../../shared/workspace-layout/published-layout/workspace-layout-records'
-import type { WorkspaceLayoutRecordsFrame } from '../../../../shared/workspace-layout/published-layout/workspace-layout-stream-frames'
-import type { WorkspaceSessionState } from '../../../../shared/workspace-session/workspace-session-state-types'
+} from '#shared/workspace-layout/published-layout/workspace-layout-published'
+import { applyWorkspaceLayoutRecordChange } from '#shared/workspace-layout/published-layout/workspace-layout-records'
+import type { WorkspaceLayoutRecordsFrame } from '#shared/workspace-layout/published-layout/workspace-layout-stream-frames'
+import type { WorkspaceSessionState } from '#shared/workspace-session/workspace-session-state-types'
 import {
   failMainLayoutCacheOracle,
   isMainLayoutCacheOracleEnabled
-} from './layout-cache-oracle-gate'
+} from '../../../persistence/terminal-topology/layout-cache-oracle-gate'
 import type { ProjectedLayout } from './workspace-layout-projection'
 
 function partitionFacts(loaded: LoadedWorkspaceLayoutRead) {
@@ -36,7 +36,7 @@ function partitionFacts(loaded: LoadedWorkspaceLayoutRead) {
 
 /** Verify a partial partition reload matches a full-partition load and full workspace publication. */
 export function verifyPartialPartitionReload(args: {
-  hostId: ExecutionHostId
+  hostId: WorkspaceSessionPartitionId
   session: WorkspaceSessionState
   context: WorkspaceLayoutLoadContext
   reloaded: LoadedWorkspaceLayoutRead
@@ -87,6 +87,44 @@ export function verifyPartialPartitionReload(args: {
     failMainLayoutCacheOracle(
       'partition-partial-reload',
       `host=${hostId} written=[${[...written].join(',')}]`,
+      diffs
+    )
+  }
+}
+
+/** Verify an incrementally routed published map matches a full route across partitions. */
+export function verifyIncrementalProjectionRoutes(
+  actual: ReadonlyMap<string, ProjectedLayout>,
+  expected: () => ReadonlyMap<string, ProjectedLayout>
+): void {
+  if (!isMainLayoutCacheOracleEnabled() || actual.size > MAX_LAYOUT_CACHE_ORACLE_WORKSPACES) {
+    return
+  }
+  const full = expected()
+  if (full.size > MAX_LAYOUT_CACHE_ORACLE_WORKSPACES) {
+    return
+  }
+  const diffs: string[] = []
+  const keyDiff = diffStringSets('published.keys', actual.keys(), full.keys())
+  if (keyDiff) {
+    diffs.push(keyDiff)
+  }
+  for (const key of new Set([...actual.keys(), ...full.keys()])) {
+    if (diffs.length >= 8) {
+      break
+    }
+    const actualLayout = actual.get(key)?.layout
+    const expectedLayout = full.get(key)?.layout
+    if (actualLayout !== expectedLayout) {
+      diffs.push(
+        ...diffJsonValues(`published[${JSON.stringify(key)}]`, actualLayout, expectedLayout)
+      )
+    }
+  }
+  if (diffs.length > 0) {
+    failMainLayoutCacheOracle(
+      'projection-incremental-routes',
+      `actual=${actual.size} expected=${full.size}`,
       diffs
     )
   }

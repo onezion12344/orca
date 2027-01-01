@@ -5,23 +5,28 @@ import {
 } from '../scan-service/session-scanner-background'
 import {
   carryOverUnconfirmedWslSessions,
-  resetAiVaultWslSessionCarryover
+  resetAiVaultWslSessionCarryover,
+  startAiVaultWslSessionScan
 } from './ai-vault-wsl-session-carryover'
 import {
   isAiVaultScanCancelledError,
   type AiVaultListArgs,
   type AiVaultListResult
-} from '../../../shared/ai-vault/contracts/ai-vault-types'
+} from '#shared/ai-vault/contracts/ai-vault-types'
 import {
   aiVaultLocalScanKey,
   aiVaultLocalScanScopeKey
-} from '../../../shared/ai-vault/scanning/ai-vault-local-scan-key'
+} from '#shared/ai-vault/scanning/ai-vault-local-scan-key'
 import { AiVaultScanCoordinator } from '../scan-lifecycle/ai-vault-scan-coordinator'
 import {
   resetAiVaultSessionSourcesForTests,
   resolveLocalAiVaultScanRoots
 } from '../discovery/ai-vault-scan-roots'
-import { cursorChatAcpSessions } from '../structured-sessions/cursor-chat-acp-sessions'
+import {
+  archivedWorkerThreadsRevision,
+  readArchivedWorkerThreadIds
+} from '../../codex/history/archive/codex-archived-worker-threads'
+import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   attachAiVaultScopeCwdAliases,
   resolveAiVaultScopeRealPaths
@@ -35,8 +40,9 @@ import {
   requestedAiVaultSessionDepth,
   truncateAiVaultListResult,
   type AiVaultSessionDepth
-} from '../../../shared/ai-vault/scanning/ai-vault-session-depth'
-import { BoundedTtlCache } from '../../../shared/collections/bounded-ttl-cache'
+} from '#shared/ai-vault/scanning/ai-vault-session-depth'
+import { BoundedTtlCache } from '#shared/collections/bounded-ttl-cache'
+import { errorMessage } from '#shared/errors/error-message'
 
 // Desktop and runtime RPC share this cache to avoid duplicate scans when mobile and desktop open together.
 const AI_VAULT_CACHE_TTL_MS = 60_000
@@ -50,7 +56,7 @@ export class AiVaultLocalScanError extends Error {
     readonly scanId: string,
     readonly original: unknown
   ) {
-    super(original instanceof Error ? original.message : String(original))
+    super(errorMessage(original))
   }
 }
 
@@ -58,6 +64,7 @@ type CachedAiVaultList = {
   key: string
   depth: AiVaultSessionDepth
   result: AiVaultListResult
+  archivedThreadsRevision: number
 }
 
 /** Retained heap for one list, walked once per cached scan instead of serializing its whole body. */
@@ -123,6 +130,7 @@ export async function listAiVaultSessions(
   // Capture before the coordinator's start microtask so intervening invalidation still rejects the result.
   const startGeneration = cacheGeneration
   const startForcedRefresh = forcedRefreshEpoch
+  const wslScan = startAiVaultWslSessionScan()
   let progress: LocalAiVaultScanProgressHandle | null = null
   return scanCoordinator.run({
     // Isolate invalidated scans without changing the key used by progress readers.
@@ -141,27 +149,58 @@ export async function listAiVaultSessions(
         throw new Error('Local scan progress was not created.')
       }
       const scope = await resolveAiVaultScopeRealPaths(args?.scopePaths ?? [])
-      const { roots, wslConfirmed } = await resolveLocalAiVaultScanRoots()
+      const { roots, wslConfirmed } = await resolveLocalAiVaultScanRoots({
+        includeAntigravitySummaryReaders: true,
+        includeAntigravityIdeSessions: args?.includeAntigravityIdeSessions === true
+      })
+      const archivedThreadsRevision = archivedWorkerThreadsRevision()
+      const archivedCodexThreadIds = await readArchivedWorkerThreadIds().then(
+        (ids) => [...ids],
+        (error: unknown) => {
+          console.warn('[ai-vault] could not read the Codex workers Orca archived', error)
+          return undefined
+        }
+      )
+      const scanProgressWithAliases: LocalAiVaultScanProgressHandle = {
+        ...scanProgress,
+        partialSessions: (sessions) => {
+          const aliased = attachAiVaultScopeCwdAliases(
+            { sessions, issues: [], scannedAt: '' },
+            scope
+          ).sessions
+          scanProgress.partialSessions?.(aliased)
+        }
+      }
       const scanned = await scanAiVaultSessionsInBackground(
         {
           includeAntigravityIdeSessions: args?.includeAntigravityIdeSessions,
+          includeArchived: args?.includeArchived,
           limit: args?.limit,
           unlimited: args?.unlimited,
           scopePaths: args?.scopePaths ? scope.scanScopePaths : undefined,
           scopeOnly: args?.scopeOnly,
           ...roots,
           // Listing only: search has no conversation to index in these sessions.
-          cursorAcpSessions: cursorChatAcpSessions()
+          cursorAcpSessions: getStructuredAgentSessionHost()
+            ? (
+                await import('../structured-sessions/cursor-chat-acp-sessions')
+              ).cursorChatAcpSessions()
+            : undefined,
+          archivedCodexThreadIds
         },
         scanSignal,
-        scanProgress
+        scanProgressWithAliases
       )
       const result = carryOverUnconfirmedWslSessions(
         key,
         { ...attachAiVaultScopeCwdAliases(scanned, scope), scanId },
-        wslConfirmed
+        wslConfirmed,
+        wslScan
       )
       // Return pre-invalidation results to their caller, but never repopulate the cache with them.
+      const preparingWslReader =
+        result.wslReaderPreparing === true ||
+        result.issues.some((issue) => issue.messageCode === 'openCodeWslReaderPreparing')
       if (
         !scanSignal.aborted &&
         startGeneration === cacheGeneration &&
@@ -171,6 +210,7 @@ export async function listAiVaultSessions(
         if (
           args?.force === true ||
           !current ||
+          current.archivedThreadsRevision !== archivedWorkerThreadsRevision() ||
           !aiVaultCachedDepthServes(current.depth, depth, args?.scopePaths)
         ) {
           // A forced refresh supersedes every list: an older one for another scope (the
@@ -179,7 +219,13 @@ export async function listAiVaultSessions(
             forgetAllCachedLists()
             forcedRefreshEpoch++
           }
-          rememberCachedList({ key, depth, result })
+          // An archive during the scan can move a worker out of sight of both folders it read.
+          const sawArchivedThreads =
+            archivedCodexThreadIds !== undefined &&
+            archivedThreadsRevision === archivedWorkerThreadsRevision()
+          if (!preparingWslReader && sawArchivedThreads) {
+            rememberCachedList({ key, depth, result, archivedThreadsRevision })
+          }
         }
       }
       return result
@@ -196,7 +242,11 @@ function servingCachedList(
   for (const key of keys) {
     // get() drops an expired entry and marks a hit most recently used.
     const entry = cachedLists.get(key)
-    if (entry && aiVaultCachedDepthServes(entry.depth, depth, args?.scopePaths)) {
+    if (
+      entry &&
+      entry.archivedThreadsRevision === archivedWorkerThreadsRevision() &&
+      aiVaultCachedDepthServes(entry.depth, depth, args?.scopePaths)
+    ) {
       return entry
     }
   }

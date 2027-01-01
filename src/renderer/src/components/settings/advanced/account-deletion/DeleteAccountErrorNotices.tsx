@@ -4,7 +4,7 @@ import { Trans } from 'react-i18next'
 import { i18n } from '@/i18n/i18n'
 import { useTranslate } from '@/i18n/use-translate'
 
-export const ACCOUNT_DELETION_SUPPORT_EMAIL = 'help@stably.ai'
+const ACCOUNT_DELETION_SUPPORT_EMAIL = 'help@stably.ai'
 export const ACCOUNT_DELETION_SUPPORT_MAILTO = `mailto:${ACCOUNT_DELETION_SUPPORT_EMAIL}`
 
 export type AccountDeletionPreviewErrorReason = 'rate-limited' | 'reconnect-required' | 'failed'
@@ -15,7 +15,7 @@ export type AccountDeletionSubmitFailure =
   | 'after-freeze'
   | 'unknown-outcome'
 
-export function SupportEmailLink(): React.JSX.Element {
+function SupportEmailLink(): React.JSX.Element {
   return (
     <a
       href={ACCOUNT_DELETION_SUPPORT_MAILTO}
@@ -26,7 +26,7 @@ export function SupportEmailLink(): React.JSX.Element {
   )
 }
 
-export function AccountDeletionErrorNotice({
+function AccountDeletionErrorNotice({
   title,
   detail
 }: {
@@ -63,10 +63,7 @@ export function AccountDeletionPreviewErrorNotice({
     reason === 'rate-limited' ? (
       t('settings.deleteAccount.error.rateLimitedDetail', 'Wait a minute and try again.')
     ) : reason === 'reconnect-required' ? (
-      t(
-        'settings.deleteAccount.error.expiredDetail',
-        'Sign in again to check your account. If you started a deletion, check your email.'
-      )
+      t('settings.deleteAccount.error.expiredDetail', 'Sign in again to check your account.')
     ) : (
       <Trans
         i18n={i18n}
@@ -121,7 +118,7 @@ export function AccountDeletionSubmitFailureNotice({
           <Trans
             i18n={i18n}
             i18nKey="settings.deleteAccount.error.afterFreezeDetail"
-            defaults="We’ve been notified. Check your email or contact <mail>help@stably.ai</mail>."
+            defaults="We’ve been notified. Contact <mail>help@stably.ai</mail> if you need help."
             components={{ mail: <SupportEmailLink /> }}
           />
         }
@@ -136,7 +133,7 @@ export function AccountDeletionSubmitFailureNotice({
           <Trans
             i18n={i18n}
             i18nKey="settings.deleteAccount.error.unknownOutcomeDetail"
-            defaults="Check your email or check again before retrying. Questions: <mail>help@stably.ai</mail>."
+            defaults="Check again before retrying. Questions: <mail>help@stably.ai</mail>."
             components={{ mail: <SupportEmailLink /> }}
           />
         }

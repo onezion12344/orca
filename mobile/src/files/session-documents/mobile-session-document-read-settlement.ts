@@ -1,4 +1,4 @@
-import type { MobileFileMedia } from '../media/mobile-file-media'
+import { mobileFileMediaIdentityKey, type MobileFileMedia } from '../media/mobile-file-media'
 import type { MobileDiffLine } from '../../source-control/review/diff-state/mobile-diff-lines'
 import type { FileDocState, MarkdownDocState, ReadyFileDocState } from './session-document-state'
 
@@ -59,6 +59,39 @@ export function commitDocumentRead<Doc extends { status: string }>(
   return next
 }
 
+export function dropClosedDocuments<Doc extends FileDocState | MarkdownDocState>(
+  prev: Map<string, Doc>,
+  tabs: ReadonlyMap<string, { type: string }>,
+  type: 'file' | 'markdown'
+): Map<string, Doc> {
+  let next: Map<string, Doc> | undefined
+  for (const [id, doc] of prev) {
+    if (tabs.get(id)?.type === type || ('isDirty' in doc && (doc.isDirty || doc.saving))) {
+      continue
+    }
+    next ??= new Map(prev)
+    next.delete(id)
+  }
+  return next ?? prev
+}
+
+/** The note as the computer has it, its unsaved words dropped. */
+export function withoutMarkdownEdits(
+  prev: Map<string, MarkdownDocState>,
+  tabId: string
+): Map<string, MarkdownDocState> {
+  const doc = prev.get(tabId)
+  return doc?.status === 'ready' && doc.isDirty
+    ? new Map(prev).set(tabId, {
+        ...doc,
+        localContent: doc.content,
+        localRevision: (doc.localRevision ?? 0) + 1,
+        isDirty: false,
+        saveError: undefined
+      })
+    : prev
+}
+
 /** Edits and saves made during a reread win; unchanged content and metadata keep the view. */
 export function settleMarkdownRead(
   current: MarkdownDocState,
@@ -97,7 +130,8 @@ export function settleMarkdownRead(
           'truncated',
           'byteLength',
           'saving',
-          'saveError'
+          'saveError',
+          'conflict'
         ] as const
       ).every((field) => current[field] === refreshed[field])
     ) {
@@ -164,11 +198,7 @@ function readyFileDocsMatch(current: ReadyFileDocState, next: FileDocState): boo
 }
 
 function sameMedia(current: MobileFileMedia, next: MobileFileMedia): boolean {
-  return (
-    current.worktreeId === next.worktreeId &&
-    current.relativePath === next.relativePath &&
-    current.mimeType === next.mimeType
-  )
+  return mobileFileMediaIdentityKey(current) === mobileFileMediaIdentityKey(next)
 }
 
 function sameDiffLines(

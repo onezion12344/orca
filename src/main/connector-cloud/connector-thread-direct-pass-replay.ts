@@ -3,7 +3,7 @@
 // the baseline (bot triage turn + worker turn) and the direct path (worker turn alone). The turns are
 // matched recorded samples from different messages, measured by connector-transcript-turn-usage.ts.
 import type { ConnectorDelivery } from '../../shared/connectors/connector-cloud-contract'
-import type { ThreadKeySource } from '../bots/bot-items-thread-key'
+import type { ThreadKeySource } from '../bots/items/bot-items-thread-key'
 import { planThreadDirectPass, type ThreadDirectPassItem } from './connector-thread-direct-pass'
 
 /** One recorded turn: billed input (cache included) and output deduplicated by message id, the gross

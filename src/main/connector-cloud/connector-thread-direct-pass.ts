@@ -6,7 +6,7 @@ import type {
 } from '../../shared/connectors/connector-cloud-contract'
 import { refused } from '../external-conversations/external-conversation-types'
 import type { ExternalConversationSeam } from '../external-conversations/external-conversation-seam'
-import { threadKeyOfConversation } from '../bots/bot-items-thread-key'
+import { threadKeyOfConversation } from '../bots/items/bot-items-thread-key'
 
 export type ThreadDirectPassItem = {
   uid: string
